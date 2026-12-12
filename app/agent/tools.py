@@ -74,7 +74,7 @@ TOOLS = [
     },
     {
         "name": "add_routine",
-        "description": "Cria uma tarefa de ROTINA: fixa, sem horário, que aparece todo dia num período (manhã, tarde "
+        "description": "Cria uma tarefa de ROTINA: fixa, com horário opcional, que aparece todo dia num período (manhã, tarde "
                        "ou noite) e volta zerada a cada dia. Use quando o usuário disser 'todo dia', 'rotina', "
                        "'sempre' ou listar hábitos diários (tomar banho, arrumar a cama...). Pode chamar várias vezes "
                        "na mesma resposta, uma por tarefa.",
@@ -83,12 +83,14 @@ TOOLS = [
             "properties": {
                 "title": {"type": "string", "description": "Título curto, ex: 'Tomar banho'"},
                 "period": {"type": "string", "enum": ["manha", "tarde", "noite"]},
+                "start": {"type": "string", "description": "Opcional, HH:MM. Se tiver horário, o período vem dele."},
+                "end": {"type": "string", "description": "Opcional, HH:MM"},
                 "emoji": {"type": "string"},
                 "weekdays": {"type": "string",
                              "description": "Dias da semana em dígitos, 0=segunda … 6=domingo. Omitir = todo dia. "
                                             "Ex.: '01234' = dias úteis"},
             },
-            "required": ["title", "period"],
+            "required": ["title"],
         },
     },
     {
@@ -181,8 +183,9 @@ def execute_tool(db: Session, name: str, args: dict, *, today: date, source: str
         if name == "complete_event":
             return service.toggle_done(db, int(args["event_id"]), args.get("done", True))
         if name == "add_routine":
-            return service.create_routine(db, title=str(args.get("title", "")), period=str(args.get("period", "")),
-                                          emoji=args.get("emoji"), weekdays=args.get("weekdays"))
+            return service.create_routine(db, title=str(args.get("title", "")), period=args.get("period"),
+                                          emoji=args.get("emoji"), weekdays=args.get("weekdays"),
+                                          start=args.get("start"), end=args.get("end"))
         if name == "list_routines":
             return {"status": "ok", "routines": [service.routine_dict(r) for r in service.list_routines(db)]}
         if name == "delete_routine":

@@ -44,7 +44,7 @@ class NotificationLog(Base):
 
 
 class Routine(Base):
-    """Tarefa fixa de um período, sem horário, que volta todo dia (ou em certos dias da semana) zerada."""
+    """Tarefa fixa de um período (com ou sem horário) que volta todo dia (ou em certos dias da semana) zerada."""
 
     __tablename__ = "routines"
 
@@ -54,6 +54,8 @@ class Routine(Base):
     period: Mapped[str] = mapped_column(String(10))            # manha | tarde | noite
     weekdays: Mapped[str] = mapped_column(String(7), default="0123456")  # 0=segunda … 6=domingo
     position: Mapped[int] = mapped_column(Integer, default=0)
+    start: Mapped[time | None] = mapped_column(Time, nullable=True)   # opcional: rotina com horário
+    end: Mapped[time | None] = mapped_column(Time, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 

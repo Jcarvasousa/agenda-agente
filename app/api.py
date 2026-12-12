@@ -133,7 +133,7 @@ def routines(db: Session = Depends(get_db)):
 def routine_create(body: RoutineIn, db: Session = Depends(get_db)):
     try:
         return service.create_routine(db, title=body.title, period=body.period, emoji=body.emoji,
-                                      weekdays=body.weekdays)
+                                      weekdays=body.weekdays, start=body.start, end=body.end)
     except ValueError as e:
         raise HTTPException(422, str(e))
 
@@ -141,7 +141,7 @@ def routine_create(body: RoutineIn, db: Session = Depends(get_db)):
 @router.patch("/routines/{routine_id}", dependencies=[Depends(require_token)])
 def routine_patch(routine_id: int, body: RoutinePatch, db: Session = Depends(get_db)):
     try:
-        return service.update_routine(db, routine_id, changes=body.model_dump())
+        return service.update_routine(db, routine_id, changes=body.model_dump(exclude_unset=True))
     except service.NotFound as e:
         raise HTTPException(404, str(e))
     except ValueError as e:

@@ -51,12 +51,17 @@ class ChatIn(BaseModel):
 
 class RoutineIn(BaseModel):
     title: str = Field(min_length=1, max_length=120)
-    period: str
+    period: str | None = None
+    start: str | None = None
+    end: str | None = None
     emoji: str | None = None
     weekdays: str | None = None
 
 
 class RoutinePatch(BaseModel):
+    start: str | None = None
+    end: str | None = None
+    clear_time: bool = False
     title: str | None = None
     period: str | None = None
     emoji: str | None = None

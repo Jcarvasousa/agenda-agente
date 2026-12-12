@@ -106,7 +106,7 @@ function card(e) {
   if (routine) t.append(el("span", "src", e.every_day ? "↻ todo dia" : "↻ rotina"));
   if (e.source === "agente") t.append(el("span", "src", "✦ agente"));
   if (e.source === "telegram") t.append(el("span", "src", "✈ telegram"));
-  info.append(t, el("div", "when", routine ? "Sem horário" : fmtRange(e)));
+  info.append(t, el("div", "when", e.start ? fmtRange(e) : routine ? "Sem horário" : fmtRange(e)));
   const ed = el("button", "edit", "✎"); ed.type = "button"; ed.setAttribute("aria-label", "Editar");
   ed.onclick = () => openForm(e);
   const ck = el("button", "check", "✓"); ck.type = "button"; ck.setAttribute("aria-label", "Concluir");
@@ -132,8 +132,8 @@ function select(day) { S.sel = day; load(); }
 function setKind(k) {
   S.kind = k;
   document.querySelectorAll("#fKind button").forEach((b) => b.classList.toggle("on", b.dataset.k === k));
-  $("#fWhen").hidden = k === "routine";
-  $("#fPeriodLabel").textContent = k === "routine" ? "Período" : "Sem horário? Período";
+  $("#fDayLabel").hidden = k === "routine";
+  $("#fPeriodLabel").textContent = k === "routine" ? "Período (ou deixe o horário definir)" : "Sem horário? Período";
   $("#fTitle").placeholder = k === "routine" ? "Ex.: Tomar banho" : "Ex.: Dança";
 }
 document.querySelectorAll("#fKind button").forEach((b) => (b.onclick = () => setKind(b.dataset.k)));
@@ -147,7 +147,7 @@ function openForm(e) {
   $("#fTitle").value = e ? e.title : "";
   $("#fDay").value = e && !isRoutine ? e.day : S.sel;
   $("#fStart").value = e?.start || ""; $("#fEnd").value = e?.end || "";
-  $("#fPeriod").value = e && !e.start && e.period !== "qualquer" ? e.period : "";
+  $("#fPeriod").value = e && !e.start && e.period !== "qualquer" ? e.period : (isRoutine ? e.period : "");
   $("#fDelete").hidden = !e; $("#fDelete").textContent = "Apagar"; S.confirmDel = false;
   $("#fForce").hidden = true; $("#fErr").hidden = true;
   $("#evWrap").hidden = false; setTimeout(() => $("#fTitle").focus(), 50);
@@ -156,9 +156,10 @@ function openForm(e) {
 async function saveForm(force = false) {
   const errBox = (m) => { const b = $("#fErr"); b.textContent = m; b.hidden = false; };
   if (S.kind === "routine") {
-    const period = $("#fPeriod").value;
-    if (!period) return errBox("Escolha o período da rotina (manhã, tarde ou noite).");
-    const body = { title: $("#fTitle").value.trim(), period };
+    const period = $("#fPeriod").value, start = $("#fStart").value || null, end = $("#fEnd").value || null;
+    if (!period && !start) return errBox("Escolha o período (manhã, tarde ou noite) ou um horário.");
+    const body = { title: $("#fTitle").value.trim(), period: start ? null : period, start, end };
+    if (S.editing) body.clear_time = !start;
     try {
       if (S.editing) await api(`/api/routines/${S.editing.rid}`, { method: "PATCH", body: JSON.stringify(body) });
       else await api("/api/routines", { method: "POST", body: JSON.stringify(body) });

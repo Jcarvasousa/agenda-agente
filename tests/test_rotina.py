@@ -103,3 +103,35 @@ def test_agente_cria_rotina_e_confirma_na_hora(client):
         assert "Tomar banho" in reply and "de manhã" in reply and "todo dia" in reply
         assert actions[0]["write"] is True
     assert day_titles(client, "2026-12-13")["manha"] == ["Tomar banho"]
+
+
+def test_rotina_com_horario_mostra_hora_e_ordena_no_periodo(client):
+    mk(client, "Arrumar a cama", "manha")
+    r = client.post("/api/routines", json={"title": "Acordar", "start": "05:30"})
+    assert r.status_code == 201 and r.json()["routine"]["period"] == "manha"
+    client.post("/api/routines", json={"title": "Almoço", "start": "12:00", "end": "13:00"})
+    client.post("/api/routines", json={"title": "Café", "start": "14:30", "end": "14:40"})
+    d = client.get("/api/days/2026-12-14").json()
+    by = {p["key"]: p["events"] for p in d["periods"]}
+    assert [e["title"] for e in by["manha"]] == ["Acordar", "Arrumar a cama"]   # com horário primeiro
+    assert by["manha"][0]["start"] == "05:30"
+    assert [(e["title"], e["start"], e["end"]) for e in by["tarde"]] == [("Almoço", "12:00", "13:00"), ("Café", "14:30", "14:40")]
+
+
+def test_rotina_horario_validacoes_e_edicao(client):
+    assert client.post("/api/routines", json={"title": "X", "start": "10:00", "end": "09:00"}).status_code == 422
+    assert client.post("/api/routines", json={"title": "Y"}).status_code == 422
+    rid = client.post("/api/routines", json={"title": "Treino", "start": "18:00", "end": "19:30"}).json()["routine"]["id"]
+    assert client.patch(f"/api/routines/{rid}", json={"title": "Academia"}).json()["routine"]["start"] == "18:00"
+    r = client.patch(f"/api/routines/{rid}", json={"clear_time": True, "start": None, "end": None, "period": "noite"}).json()["routine"]
+    assert r["start"] is None and r["period"] == "noite"
+
+
+def test_ensure_columns_em_tabela_antiga():
+    from sqlalchemy import create_engine, text, inspect
+    from app.db import ensure_columns
+    e = create_engine("sqlite://")
+    with e.begin() as c:
+        c.execute(text("CREATE TABLE routines (id INTEGER PRIMARY KEY, title TEXT)"))
+    ensure_columns(e)
+    assert {"start", "end"} <= {c["name"] for c in inspect(e).get_columns("routines")}

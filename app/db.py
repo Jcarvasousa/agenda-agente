@@ -31,3 +31,17 @@ def make_engine(url: str, schema: str = ""):
 
 def make_session_factory(engine):
     return sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+
+
+def ensure_columns(engine) -> None:
+    """Migração mínima: adiciona colunas novas em tabelas que já existem (create_all não altera tabelas)."""
+    from sqlalchemy import inspect, text
+
+    insp = inspect(engine)
+    if "routines" not in insp.get_table_names():
+        return
+    have = {c["name"] for c in insp.get_columns("routines")}
+    with engine.begin() as conn:
+        for col in ("start", "end"):
+            if col not in have:
+                conn.execute(text(f'ALTER TABLE routines ADD COLUMN "{col}" TIME'))

@@ -12,7 +12,7 @@ from .agent.llm import make_llm
 from .agent.loop import ChatSessions
 from .api import router
 from .config import Settings, load_settings
-from .db import Base, make_engine, make_session_factory
+from .db import Base, ensure_columns, make_engine, make_session_factory
 
 STATIC = Path(__file__).resolve().parent.parent / "static"
 
@@ -25,6 +25,7 @@ def create_app(settings: Settings | None = None, llm=None, clock=None, backgroun
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         Base.metadata.create_all(engine)
+        ensure_columns(engine)
         stop = None
         run_bg = background if background is not None else True
         if run_bg:

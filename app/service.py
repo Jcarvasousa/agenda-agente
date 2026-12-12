@@ -107,7 +107,9 @@ def day_view(db: Session, day: date) -> dict:
         groups[rules.period_of(ev.start, ev.period_hint)].append(event_dict(ev))
     rts = routines_of_day(db, day)
     for r, done in rts:
-        groups[r.period].append(routine_item(r, day, done))   # rotina vem depois dos compromissos com horário
+        groups[r.period].append(routine_item(r, day, done))
+    for lst in groups.values():                                 # com horário por ordem; sem horário ao final
+        lst.sort(key=lambda x: x["start"] or "99:99")
     return {
         "day": day.isoformat(),
         "label": rules.fmt_day_pt(day),
@@ -146,15 +148,32 @@ def _weekdays(value) -> str:
     return raw
 
 
+def _hm(t) -> str | None:
+    return t.strftime("%H:%M") if t else None
+
+
+def _t(value):
+    """'HH:MM' (ou time) -> time; vazio -> None."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, time):
+        return value
+    try:
+        h, m = str(value).split(":")[:2]
+        return time(int(h), int(m))
+    except ValueError:
+        raise ValueError("horário deve ser HH:MM")
+
+
 def routine_dict(r: Routine) -> dict:
     return {"id": r.id, "title": r.title, "emoji": r.emoji, "period": r.period, "weekdays": r.weekdays,
-            "every_day": r.weekdays == "0123456"}
+            "every_day": r.weekdays == "0123456", "start": _hm(r.start), "end": _hm(r.end)}
 
 
 def routine_item(r: Routine, day: date, done: bool) -> dict:
     """Formato de um item de rotina dentro da visão do dia (mesmo desenho dos eventos, sem horário)."""
     return {"id": 100000 + r.id, "rid": r.id, "kind": "routine", "title": r.title, "emoji": r.emoji,
-            "day": day.isoformat(), "start": None, "end": None, "period": r.period, "done": done,
+            "day": day.isoformat(), "start": _hm(r.start), "end": _hm(r.end), "period": r.period, "done": done,
             "source": "rotina", "notes": "", "every_day": r.weekdays == "0123456"}
 
 
@@ -176,10 +195,18 @@ def get_routine(db: Session, routine_id: int) -> Routine:
     return r
 
 
-def create_routine(db: Session, *, title: str, period: str, emoji: str | None = None, weekdays=None) -> dict:
+def create_routine(db: Session, *, title: str, period: str | None = None, emoji: str | None = None,
+                   weekdays=None, start=None, end=None) -> dict:
     title = (title or "").strip()
     if not title:
         raise ValueError("título vazio")
+    start, end = _t(start), _t(end)
+    if end and not start:
+        raise ValueError("informe o início")
+    if start and end and end <= start:
+        raise ValueError("o fim precisa ser depois do início")
+    if start:
+        period = rules.period_of(start)           # com horário, o período vem do horário
     if period not in ROUTINE_PERIODS:
         raise ValueError("period deve ser manha, tarde ou noite")
     dup = db.scalar(select(Routine).where(Routine.period == period, Routine.title.ilike(title)))
@@ -187,7 +214,7 @@ def create_routine(db: Session, *, title: str, period: str, emoji: str | None = 
         return {"status": "exists", "routine": routine_dict(dup)}
     pos = len(db.scalars(select(Routine.id).where(Routine.period == period)).all())
     r = Routine(title=title[:120], emoji=(emoji or rules.guess_emoji(title))[:8], period=period,
-                weekdays=_weekdays(weekdays), position=pos)
+                weekdays=_weekdays(weekdays), position=pos, start=start, end=end)
     db.add(r)
     db.commit()
     return {"status": "created", "routine": routine_dict(r)}
@@ -199,7 +226,18 @@ def update_routine(db: Session, routine_id: int, *, changes: dict) -> dict:
         r.title = changes["title"].strip()[:120]
     if changes.get("emoji"):
         r.emoji = changes["emoji"][:8]
-    if changes.get("period"):
+    if "start" in changes or "end" in changes:
+        start, end = _t(changes.get("start", _hm(r.start))), _t(changes.get("end", _hm(r.end)))
+        if changes.get("clear_time"):
+            start = end = None
+        if end and not start:
+            raise ValueError("informe o início")
+        if start and end and end <= start:
+            raise ValueError("o fim precisa ser depois do início")
+        r.start, r.end = start, end
+        if start:
+            r.period = rules.period_of(start)
+    if changes.get("period") and not r.start:
         if changes["period"] not in ROUTINE_PERIODS:
             raise ValueError("period deve ser manha, tarde ou noite")
         r.period = changes["period"]

@@ -30,7 +30,7 @@ def build_system(now: datetime, tz_name: str) -> str:
         "- Para apagar, alterar ou concluir: use list_events antes para achar o id. Nunca chute id.\n"
         "- Se add_event retornar status=conflict, avise o usuário do conflito e pergunte se marca mesmo assim "
         "ou em outro horário. Só use force=true depois que ele confirmar.\n"
-        "- ROTINA é diferente de evento: tarefa fixa, sem horário, que volta todo dia (tomar banho, arrumar a cama, "
+        "- ROTINA é diferente de evento: tarefa fixa que volta todo dia (com horário opcional: passe start/end em HH:MM e o período vem do horário) (tomar banho, arrumar a cama, "
         "almoço). Use add_routine quando o usuário pedir 'todo dia', 'rotina' ou listar hábitos diários, uma chamada "
         "por tarefa, escolhendo o período (manha/tarde/noite). Para apagar ou marcar feita, use list_routines antes.\n"
         "- Escolha um emoji que combine com o evento.\n"
