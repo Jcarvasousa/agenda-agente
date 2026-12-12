@@ -8,14 +8,27 @@ const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); retu
 const monday = (s) => { const d = parse(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d); };
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
-const S = { today: ymd(new Date()), sel: null, config: {}, token: localStorage.getItem("agenda_token") || "", editing: null, lastDay: null };
+const S = { today: ymd(new Date()), sel: null, config: {}, token: (() => { try { return localStorage.getItem("agenda_token") || ""; } catch { return ""; } })(), editing: null, lastDay: null };
+
+async function login(t) {
+  try {
+    const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: t }) });
+    if (!r.ok) return false;
+    S.token = t; try { localStorage.setItem("agenda_token", t); } catch {}
+    return true;
+  } catch { return false; }
+}
 
 async function api(path, opts = {}, retry = true) {
   const headers = { "Content-Type": "application/json", ...(S.token ? { "X-App-Token": S.token } : {}) };
   const r = await fetch(path, { ...opts, headers });
   if (r.status === 401 && retry) {
     const t = prompt("Este app é privado. Digite a senha de acesso:");
-    if (t) { S.token = t; localStorage.setItem("agenda_token", t); return api(path, opts, false); }
+    if (t) {
+      const ok = await login(t);
+      if (ok) return api(path, opts, false);
+      toast("Senha incorreta.");
+    }
   }
   const data = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(data.detail?.message || data.detail || "erro"); e.status = r.status; e.data = data; throw e; }
@@ -171,6 +184,7 @@ setInterval(() => { if (!document.hidden && $("#evWrap").hidden) load().catch(()
 
 (async function init() {
   try { S.config = await fetch("/api/config").then((r) => r.json()); S.today = S.config.today; } catch {}
+  if (S.config.needs_token && S.token) await login(S.token);  // renova o cookie de 1 ano
   S.sel = S.today;
   $("#modeTag").textContent = (S.config.demo ? "modo demo · IA simulada" : "IA conectada") + (S.config.telegram ? " · Telegram ligado" : "");
   bubble("ai", "Oi! Eu cuido da sua agenda. Peça coisas como:\n“adiciona dança dia 19 às 19h”\n“o que tenho amanhã?”\n“apaga o dentista de sexta”");

@@ -53,3 +53,17 @@ def test_token_protects_api():
         assert c.get("/api/health").status_code == 200
         assert c.get("/api/days/2026-12-19").status_code == 401
         assert c.get("/api/days/2026-12-19", headers={"X-App-Token": "segredo"}).status_code == 200
+
+
+def test_login_guarda_cookie_e_dispensa_header():
+    from fastapi.testclient import TestClient
+    from app.config import Settings
+    from app.main import create_app
+    app = create_app(Settings(database_url="sqlite://", app_token="segredo"), background=False)
+    with TestClient(app) as c:
+        assert c.post("/api/login", json={"token": "errada"}).status_code == 401
+        assert c.get("/api/days/2026-12-19").status_code == 401
+        r = c.post("/api/login", json={"token": "segredo"})
+        assert r.status_code == 200 and "agenda_auth" in r.headers["set-cookie"]
+        assert "max-age=31536000" in r.headers["set-cookie"].lower()
+        assert c.get("/api/days/2026-12-19").status_code == 200   # cookie, sem header

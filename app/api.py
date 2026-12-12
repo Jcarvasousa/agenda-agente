@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hmac
 from datetime import date, datetime
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from . import rules, service
@@ -17,10 +19,37 @@ def get_db(request: Request):
         yield db
 
 
+COOKIE = "agenda_auth"
+ONE_YEAR = 365 * 24 * 3600
+
+
+def _same(a: str, b: str) -> bool:
+    return hmac.compare_digest(a.encode(), b.encode())
+
+
 def require_token(request: Request, x_app_token: str | None = Header(default=None)):
     token = request.app.state.settings.app_token
-    if token and x_app_token != token:
+    if not token:
+        return
+    supplied = x_app_token or request.cookies.get(COOKIE) or ""
+    if not _same(supplied, token):
         raise HTTPException(401, "token inválido")
+
+
+class LoginIn(BaseModel):
+    token: str
+
+
+@router.post("/login")
+def login(body: LoginIn, request: Request, response: Response):
+    """Valida a senha e guarda um cookie de 1 ano (HttpOnly): o app não pede a senha de novo."""
+    token = request.app.state.settings.app_token
+    if token and not _same(body.token, token):
+        raise HTTPException(401, "senha incorreta")
+    if token:
+        https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+        response.set_cookie(COOKIE, token, max_age=ONE_YEAR, httponly=True, secure=https, samesite="lax", path="/")
+    return {"ok": True}
 
 
 def _now(request: Request) -> datetime:
