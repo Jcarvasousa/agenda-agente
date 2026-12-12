@@ -9,7 +9,20 @@ import httpx
 
 from . import service
 from .agent.loop import run_agent
+from .agent.ptdates import fold
 from .notifier import format_day_text
+
+def ack_for(text: str) -> str:
+    t = fold(text)
+    first = t.split()[0] if t.split() else ""
+    if first in {"adiciona", "adicione", "marca", "marque", "agenda", "agende", "coloca", "coloque", "cria", "crie", "anota", "anote", "bota"}:
+        return "Anotando na sua agenda… ⏳"
+    if first in {"apaga", "apague", "remove", "remova", "tira", "tire", "cancela", "cancele", "exclui", "exclua"}:
+        return "Apagando… ⏳"
+    if first in {"muda", "mude", "troca", "troque", "remarca", "remarque", "altera", "altere", "move", "mova", "adianta", "adie", "passa"}:
+        return "Ajustando… ⏳"
+    return "Deixa eu ver… ⏳"
+
 
 HELP = ("Eu cuido da sua agenda. Pode escrever (ou mandar áudio de texto do teclado) coisas como:\n"
         "• adiciona dança dia 19 às 19h\n• o que tenho amanhã?\n• apaga o dentista de sexta\n"
@@ -72,6 +85,7 @@ def handle_update(app, update: dict, send) -> None:
         else:
             send(chat_id, "Um segundo… ⏳")  # aviso imediato; a resposta real vem logo depois
             t0 = _time.monotonic()
+            send(chat_id, ack_for(text))  # resposta imediata; o resultado vem em seguida
             try:
                 with st.sessions.lock("telegram"):
                     reply, _ = run_agent(db, st.llm, st.sessions.history("telegram"), text, now,

@@ -155,3 +155,10 @@ def test_quiet_hours_block_notices(client):
     with client.app_ref.state.session_factory() as db:
         add(db, "Cedo", 13, time(5, 0))
         assert plan_notifications(db, at(3, 0, day=13), cfg) == []
+
+
+def test_ack_imediato_por_tipo_de_pedido():
+    from app.telegram import ack_for
+    assert ack_for("Adicione dança amanhã às 19h").startswith("Anotando")
+    assert ack_for("apaga o dentista").startswith("Apagando")
+    assert ack_for("o que tenho amanhã?").startswith("Deixa eu ver")

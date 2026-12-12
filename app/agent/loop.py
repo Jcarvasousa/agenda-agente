@@ -53,6 +53,22 @@ def plain(text: str) -> str:
     return text.strip()
 
 
+def _quick_confirmation(call, result: dict, today) -> str | None:
+    """Confirmação montada em código (sem 2ª chamada ao modelo): responde na hora em casos simples."""
+    from .. import rules
+    from datetime import date as _date
+    ev = result.get("event") or {}
+    if call.name == "add_event" and result.get("status") == "created" and not result.get("conflicts"):
+        d = _date.fromisoformat(ev["day"])
+        label = {0: "hoje", 1: "amanhã"}.get((d - today).days)
+        when = f"{label}, {d.day:02d}/{d.month:02d}" if label else rules.fmt_day_pt(d)
+        hora = f" às {ev['start']}" if ev.get("start") else ""
+        return f"Pronto! Adicionei {ev.get('emoji') or '📌'} {ev['title']} para {when}{hora}."
+    if call.name == "delete_event" and result.get("status") == "deleted":
+        return f"Pronto! Apaguei {ev.get('emoji') or ''} {ev.get('title', 'o evento')}.".replace("  ", " ")
+    return None
+
+
 def run_agent(db: Session, llm, history: list[dict], user_text: str, now: datetime, tz_name: str,
               source: str = "agente") -> tuple[str, list[dict]]:
     """Executa um turno. Retorna (resposta, ações executadas)."""
@@ -73,12 +89,20 @@ def run_agent(db: Session, llm, history: list[dict], user_text: str, now: dateti
         history.append({"role": "assistant", "content": reply.text,
                         "tool_calls": [{"id": c.id, "name": c.name, "args": c.args, "extra": c.extra}
                                        for c in reply.tool_calls]})
+        results = []
         for c in reply.tool_calls:
             result = execute_tool(db, c.name, c.args, today=now.date(), source=source)
+            results.append(result)
             actions.append({"tool": c.name, "args": c.args, "status": result.get("status"),
                             "write": c.name in WRITE_TOOLS and result.get("status") in ("created", "updated", "deleted")})
             history.append({"role": "tool", "tool_call_id": c.id, "name": c.name,
                             "content": json.dumps(result, ensure_ascii=False)})
+        if len(reply.tool_calls) == 1:
+            quick = _quick_confirmation(reply.tool_calls[0], results[0], now.date())
+            if quick:
+                history.append({"role": "assistant", "content": quick})
+                trim_history(history)
+                return quick, actions
     text = "Não consegui concluir isso em poucos passos. Pode reformular o pedido?"
     history.append({"role": "assistant", "content": text})
     trim_history(history)
