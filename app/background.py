@@ -24,7 +24,7 @@ def start_background(app):
         try:
             tick(app.state.session_factory, cfg, app.state.clock(), client.send_message)
         except Exception as e:
-            print("scheduler: erro no tick:", repr(e))
+            print("scheduler: erro no tick:", repr(e), flush=True)
 
     sched.add_job(job, "interval", seconds=60, max_instances=1, coalesce=True, id="tick")
     sched.start()

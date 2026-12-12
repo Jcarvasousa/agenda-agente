@@ -70,9 +70,13 @@ def handle_update(app, update: dict, send) -> None:
         elif cmd:
             send(chat_id, "Não conheço esse comando. " + HELP)
         else:
-            with st.sessions.lock("telegram"):
-                reply, _ = run_agent(db, st.llm, st.sessions.history("telegram"), text, now,
-                                     st.settings.tz_name, source="telegram")
+            try:
+                with st.sessions.lock("telegram"):
+                    reply, _ = run_agent(db, st.llm, st.sessions.history("telegram"), text, now,
+                                         st.settings.tz_name, source="telegram")
+            except Exception as e:  # nunca deixa o usuário sem resposta
+                print("telegram: erro no agente:", repr(e), flush=True)
+                reply = f"Deu um erro aqui ({type(e).__name__}). Tenta de novo em instantes."
             send(chat_id, reply)
 
 
@@ -85,9 +89,9 @@ def poll_forever(app, client: TelegramClient, stop: threading.Event) -> None:
                 try:
                     handle_update(app, upd, client.send_message)
                 except Exception as e:  # uma mensagem ruim não derruba o laço
-                    print("telegram: erro ao tratar mensagem:", repr(e))
+                    print("telegram: erro ao tratar mensagem:", repr(e), flush=True)
             backoff = 1
         except Exception as e:
-            print("telegram: erro no polling:", repr(e))
+            print("telegram: erro no polling:", repr(e), flush=True)
             stop.wait(backoff)
             backoff = min(backoff * 2, 60)

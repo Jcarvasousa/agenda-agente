@@ -61,11 +61,17 @@ class OpenAICompatLLM:
                 "tools": [{"type": "function", "function": t} for t in tools]}
         if self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
-        r = self.client.post(f"{self.base_url}/chat/completions", json=body,
-                             headers={"Authorization": f"Bearer {self.api_key}"})
+        try:
+            r = self.client.post(f"{self.base_url}/chat/completions", json=body,
+                                 headers={"Authorization": f"Bearer {self.api_key}"})
+        except httpx.HTTPError as e:
+            raise LLMError(f"rede: {type(e).__name__} {e}")
         if r.status_code != 200:
             raise LLMError(f"LLM {r.status_code}: {r.text[:200]}")
-        msg = r.json()["choices"][0]["message"]
+        try:
+            msg = r.json()["choices"][0]["message"]
+        except (KeyError, IndexError, ValueError, TypeError):
+            raise LLMError(f"resposta inesperada: {r.text[:200]}")
         calls = []
         for i, c in enumerate(msg.get("tool_calls") or []):
             try:
@@ -108,8 +114,11 @@ class AnthropicLLM:
                 "messages": self._messages(messages),
                 "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]}
                           for t in tools]}
-        r = self.client.post(f"{self.base_url}/v1/messages", json=body,
-                             headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01"})
+        try:
+            r = self.client.post(f"{self.base_url}/v1/messages", json=body,
+                                 headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01"})
+        except httpx.HTTPError as e:
+            raise LLMError(f"rede: {type(e).__name__} {e}")
         if r.status_code != 200:
             raise LLMError(f"LLM {r.status_code}: {r.text[:200]}")
         text, calls = [], []
