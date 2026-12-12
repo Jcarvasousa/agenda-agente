@@ -96,6 +96,12 @@ def handle_update(app, update: dict, send) -> None:
             send(chat_id, reply)
 
 
+def _safe(e: Exception, client: TelegramClient) -> str:
+    """Texto de erro sem o token do bot (a URL do Telegram leva o token e iria parar nos logs)."""
+    token = client.base.split("/bot")[-1]
+    return repr(e).replace(token, "<token>")
+
+
 def poll_forever(app, client: TelegramClient, stop: threading.Event) -> None:
     offset, backoff = None, 1
     while not stop.is_set():
@@ -105,9 +111,9 @@ def poll_forever(app, client: TelegramClient, stop: threading.Event) -> None:
                 try:
                     handle_update(app, upd, client.send_message)
                 except Exception as e:  # uma mensagem ruim não derruba o laço
-                    print("telegram: erro ao tratar mensagem:", repr(e), flush=True)
+                    print("telegram: erro ao tratar mensagem:", _safe(e, client), flush=True)
             backoff = 1
         except Exception as e:
-            print("telegram: erro no polling:", repr(e), flush=True)
+            print("telegram: erro no polling:", _safe(e, client), flush=True)
             stop.wait(backoff)
             backoff = min(backoff * 2, 60)

@@ -162,3 +162,10 @@ def test_ack_imediato_por_tipo_de_pedido():
     assert ack_for("Adicione dança amanhã às 19h").startswith("Anotando")
     assert ack_for("apaga o dentista").startswith("Apagando")
     assert ack_for("o que tenho amanhã?").startswith("Deixa eu ver")
+
+
+def test_erro_do_telegram_nao_vaza_o_token():
+    from app.telegram import TelegramClient, _safe
+    c = TelegramClient("123:SEGREDO")
+    msg = _safe(RuntimeError("falhou em https://api.telegram.org/bot123:SEGREDO/getUpdates"), c)
+    assert "SEGREDO" not in msg and "<token>" in msg
