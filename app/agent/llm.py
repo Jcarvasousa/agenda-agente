@@ -1,0 +1,129 @@
+"""Adaptadores de LLM. Formato neutro de mensagens:
+  {"role":"user","content":str}
+  {"role":"assistant","content":str,"tool_calls":[{"id","name","args"}]}
+  {"role":"tool","tool_call_id","name","content":str(json)}
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+
+import httpx
+
+
+class LLMError(RuntimeError):
+    pass
+
+
+@dataclass
+class ToolCall:
+    id: str
+    name: str
+    args: dict
+
+
+@dataclass
+class LLMReply:
+    text: str = ""
+    tool_calls: list[ToolCall] = field(default_factory=list)
+
+
+class OpenAICompatLLM:
+    """Qualquer API compatível com /chat/completions (OpenAI, Groq, OpenRouter, Gemini-compat...)."""
+
+    def __init__(self, api_key: str, model: str, base_url: str = "https://api.openai.com/v1",
+                 client: httpx.Client | None = None):
+        self.api_key, self.model = api_key, model
+        self.base_url = base_url.rstrip("/")
+        self.client = client or httpx.Client(timeout=45)
+
+    def _messages(self, system, messages):
+        out = [{"role": "system", "content": system}]
+        for m in messages:
+            if m["role"] == "assistant" and m.get("tool_calls"):
+                out.append({"role": "assistant", "content": m.get("content") or None, "tool_calls": [
+                    {"id": c["id"], "type": "function",
+                     "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}}
+                    for c in m["tool_calls"]]})
+            elif m["role"] == "tool":
+                out.append({"role": "tool", "tool_call_id": m["tool_call_id"], "content": m["content"]})
+            else:
+                out.append({"role": m["role"], "content": m["content"]})
+        return out
+
+    def complete(self, system, messages, tools) -> LLMReply:
+        body = {"model": self.model, "messages": self._messages(system, messages),
+                "tools": [{"type": "function", "function": t} for t in tools]}
+        r = self.client.post(f"{self.base_url}/chat/completions", json=body,
+                             headers={"Authorization": f"Bearer {self.api_key}"})
+        if r.status_code != 200:
+            raise LLMError(f"LLM {r.status_code}: {r.text[:200]}")
+        msg = r.json()["choices"][0]["message"]
+        calls = []
+        for c in msg.get("tool_calls") or []:
+            try:
+                args = json.loads(c["function"].get("arguments") or "{}")
+            except json.JSONDecodeError:
+                args = {}
+            calls.append(ToolCall(c["id"], c["function"]["name"], args))
+        return LLMReply(text=msg.get("content") or "", tool_calls=calls)
+
+
+class AnthropicLLM:
+    def __init__(self, api_key: str, model: str, base_url: str = "https://api.anthropic.com",
+                 client: httpx.Client | None = None):
+        self.api_key, self.model = api_key, model
+        self.base_url = (base_url or "https://api.anthropic.com").rstrip("/")
+        self.client = client or httpx.Client(timeout=45)
+
+    def _messages(self, messages):
+        out: list[dict] = []
+        for m in messages:
+            if m["role"] == "assistant":
+                blocks = []
+                if m.get("content"):
+                    blocks.append({"type": "text", "text": m["content"]})
+                for c in m.get("tool_calls") or []:
+                    blocks.append({"type": "tool_use", "id": c["id"], "name": c["name"], "input": c["args"]})
+                out.append({"role": "assistant", "content": blocks or [{"type": "text", "text": "..."}]})
+            elif m["role"] == "tool":
+                block = {"type": "tool_result", "tool_use_id": m["tool_call_id"], "content": m["content"]}
+                if out and out[-1]["role"] == "user" and isinstance(out[-1]["content"], list):
+                    out[-1]["content"].append(block)
+                else:
+                    out.append({"role": "user", "content": [block]})
+            else:
+                out.append({"role": "user", "content": m["content"]})
+        return out
+
+    def complete(self, system, messages, tools) -> LLMReply:
+        body = {"model": self.model, "max_tokens": 1024, "system": system,
+                "messages": self._messages(messages),
+                "tools": [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"]}
+                          for t in tools]}
+        r = self.client.post(f"{self.base_url}/v1/messages", json=body,
+                             headers={"x-api-key": self.api_key, "anthropic-version": "2023-06-01"})
+        if r.status_code != 200:
+            raise LLMError(f"LLM {r.status_code}: {r.text[:200]}")
+        text, calls = [], []
+        for b in r.json().get("content", []):
+            if b.get("type") == "text":
+                text.append(b["text"])
+            elif b.get("type") == "tool_use":
+                calls.append(ToolCall(b["id"], b["name"], b.get("input") or {}))
+        return LLMReply(text="".join(text), tool_calls=calls)
+
+
+def make_llm(settings):
+    provider = settings.llm_provider
+    if provider in ("", "fake"):
+        from .fake import FakeLLM
+        return FakeLLM()
+    if not settings.llm_api_key or not settings.llm_model:
+        raise LLMError("defina LLM_API_KEY e LLM_MODEL (ou use LLM_PROVIDER=fake)")
+    if provider == "anthropic":
+        return AnthropicLLM(settings.llm_api_key, settings.llm_model, settings.llm_base_url)
+    if provider == "openai":
+        return OpenAICompatLLM(settings.llm_api_key, settings.llm_model,
+                               settings.llm_base_url or "https://api.openai.com/v1")
+    raise LLMError(f"LLM_PROVIDER desconhecido: {provider}")

@@ -1,0 +1,43 @@
+from __future__ import annotations
+
+from datetime import date, datetime, time
+
+from sqlalchemy import Boolean, Date, DateTime, Integer, String, Text, Time
+from sqlalchemy.orm import Mapped, mapped_column
+
+from .db import Base
+
+
+class Event(Base):
+    """Um compromisso ou tarefa de um dia específico."""
+
+    __tablename__ = "events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(120))
+    emoji: Mapped[str] = mapped_column(String(8), default="📌")
+    day: Mapped[date] = mapped_column(Date, index=True)
+    start: Mapped[time | None] = mapped_column(Time, nullable=True)
+    end: Mapped[time | None] = mapped_column(Time, nullable=True)
+    # só vale quando não há horário: manha | tarde | noite | qualquer
+    period_hint: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    done: Mapped[bool] = mapped_column(Boolean, default=False)
+    source: Mapped[str] = mapped_column(String(12), default="user")  # user | agente | telegram
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class Setting(Base):
+    __tablename__ = "settings"
+
+    key: Mapped[str] = mapped_column(String(60), primary_key=True)
+    value: Mapped[str] = mapped_column(Text, default="")
+
+
+class NotificationLog(Base):
+    """Garante que cada lembrete/resumo seja enviado uma única vez."""
+
+    __tablename__ = "notification_log"
+
+    key: Mapped[str] = mapped_column(String(120), primary_key=True)
+    sent_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

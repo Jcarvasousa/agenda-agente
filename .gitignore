@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.env
+agenda.db
+.pytest_cache/
+.venv/

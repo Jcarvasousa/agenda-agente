@@ -1,0 +1,95 @@
+"""Laço do agente: modelo -> ferramentas -> modelo, com limite de passos e histórico por canal."""
+from __future__ import annotations
+
+import json
+import threading
+from datetime import datetime
+
+from sqlalchemy.orm import Session
+
+from .. import rules
+from .llm import LLMError
+from .tools import TOOLS, execute_tool
+
+MAX_STEPS = 6
+MAX_HISTORY = 30
+WRITE_TOOLS = {"add_event", "update_event", "delete_event", "complete_event"}
+
+
+def build_system(now: datetime, tz_name: str) -> str:
+    d = now.date()
+    return (
+        "Você é o agente de organização pessoal do app Agenda. Fala português do Brasil, curto e direto, "
+        "com tom simpático. Você gerencia a agenda do usuário usando as ferramentas; nunca invente eventos.\n"
+        f"HOJE: {d.isoformat()} ({rules.WEEKDAYS_PT[d.weekday()]}) | AGORA: {now.strftime('%H:%M')} | FUSO: {tz_name}\n"
+        "Regras:\n"
+        "- Converta datas relativas (amanhã, sexta, dia 19) para YYYY-MM-DD com base em HOJE. Se a data for ambígua, pergunte.\n"
+        "- Cada evento pertence a UM dia específico; para repetir em vários dias, crie um evento por dia.\n"
+        "- Para apagar, alterar ou concluir: use list_events antes para achar o id. Nunca chute id.\n"
+        "- Se add_event retornar status=conflict, avise o usuário do conflito e pergunte se marca mesmo assim "
+        "ou em outro horário. Só use force=true depois que ele confirmar.\n"
+        "- Escolha um emoji que combine com o evento.\n"
+        "- Responda confirmando o que foi feito (título, dia, horário). Não use listas longas."
+    )
+
+
+def trim_history(history: list[dict]) -> None:
+    """Mantém as últimas mensagens sem quebrar pares tool_call/tool_result."""
+    if len(history) <= MAX_HISTORY:
+        return
+    cut = len(history) - MAX_HISTORY
+    while cut < len(history) and not (history[cut]["role"] == "user"):
+        cut += 1
+    del history[:cut]
+
+
+def run_agent(db: Session, llm, history: list[dict], user_text: str, now: datetime, tz_name: str,
+              source: str = "agente") -> tuple[str, list[dict]]:
+    """Executa um turno. Retorna (resposta, ações executadas)."""
+    history.append({"role": "user", "content": user_text})
+    system = build_system(now, tz_name)
+    actions: list[dict] = []
+    for _ in range(MAX_STEPS):
+        try:
+            reply = llm.complete(system, history, TOOLS)
+        except LLMError as e:
+            history.pop() if history and history[-1]["role"] == "user" else None
+            return f"Não consegui falar com o modelo agora ({e}). Tenta de novo em instantes.", actions
+        if not reply.tool_calls:
+            text = reply.text.strip() or "Feito."
+            history.append({"role": "assistant", "content": text})
+            trim_history(history)
+            return text, actions
+        history.append({"role": "assistant", "content": reply.text,
+                        "tool_calls": [{"id": c.id, "name": c.name, "args": c.args} for c in reply.tool_calls]})
+        for c in reply.tool_calls:
+            result = execute_tool(db, c.name, c.args, today=now.date(), source=source)
+            actions.append({"tool": c.name, "args": c.args, "status": result.get("status"),
+                            "write": c.name in WRITE_TOOLS and result.get("status") in ("created", "updated", "deleted")})
+            history.append({"role": "tool", "tool_call_id": c.id, "name": c.name,
+                            "content": json.dumps(result, ensure_ascii=False)})
+    text = "Não consegui concluir isso em poucos passos. Pode reformular o pedido?"
+    history.append({"role": "assistant", "content": text})
+    trim_history(history)
+    return text, actions
+
+
+class ChatSessions:
+    """Histórico em memória por canal (app, telegram). Reinicia junto com o processo."""
+
+    def __init__(self):
+        self._h: dict[str, list[dict]] = {}
+        self._lock = threading.Lock()
+        self._locks: dict[str, threading.Lock] = {}
+
+    def history(self, channel: str) -> list[dict]:
+        with self._lock:
+            return self._h.setdefault(channel, [])
+
+    def lock(self, channel: str) -> threading.Lock:
+        with self._lock:
+            return self._locks.setdefault(channel, threading.Lock())
+
+    def reset(self, channel: str) -> None:
+        with self._lock:
+            self._h.pop(channel, None)
