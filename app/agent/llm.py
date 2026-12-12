@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field, replace
 
 import httpx
@@ -33,8 +34,10 @@ class OpenAICompatLLM:
     """Qualquer API compatível com /chat/completions (OpenAI, Groq, OpenRouter, Gemini-compat...)."""
 
     def __init__(self, api_key: str, model: str, base_url: str = "https://api.openai.com/v1",
-                 client: httpx.Client | None = None, reasoning_effort: str = ""):
+                 client: httpx.Client | None = None, reasoning_effort: str = "",
+                 fallback_model: str = "", sleep=time.sleep):
         self.api_key, self.model, self.reasoning_effort = api_key, model, reasoning_effort
+        self.fallback_model, self._sleep = fallback_model, sleep
         self.base_url = base_url.rstrip("/")
         self.client = client or httpx.Client(timeout=45)
 
@@ -56,16 +59,38 @@ class OpenAICompatLLM:
                 out.append({"role": m["role"], "content": m["content"]})
         return out
 
+    RETRY_STATUS = (429, 500, 502, 503, 504)
+
+    def _post_once(self, body):
+        try:
+            return self.client.post(f"{self.base_url}/chat/completions", json=body,
+                                    headers={"Authorization": f"Bearer {self.api_key}"})
+        except httpx.HTTPError as e:
+            raise LLMError(f"rede: {type(e).__name__} {e}")
+
+    def _post_with_retry(self, body):
+        """Picos de demanda (503/429) são comuns no plano grátis: tenta de novo e, se preciso, usa o modelo reserva."""
+        r = None
+        for attempt in range(3):
+            r = self._post_once(body)
+            if r.status_code not in self.RETRY_STATUS:
+                return r
+            print(f"llm: {self.model} respondeu {r.status_code} (tentativa {attempt + 1}/3)", flush=True)
+            if attempt < 2:
+                self._sleep(1.5 * (attempt + 1))
+        if self.fallback_model and self.fallback_model != body["model"]:
+            print(f"llm: usando modelo reserva {self.fallback_model}", flush=True)
+            r2 = self._post_once({**body, "model": self.fallback_model})
+            if r2.status_code == 200:
+                return r2
+        return r
+
     def complete(self, system, messages, tools) -> LLMReply:
         body = {"model": self.model, "messages": self._messages(system, messages),
                 "tools": [{"type": "function", "function": t} for t in tools]}
         if self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
-        try:
-            r = self.client.post(f"{self.base_url}/chat/completions", json=body,
-                                 headers={"Authorization": f"Bearer {self.api_key}"})
-        except httpx.HTTPError as e:
-            raise LLMError(f"rede: {type(e).__name__} {e}")
+        r = self._post_with_retry(body)
         if r.status_code != 200:
             raise LLMError(f"LLM {r.status_code}: {r.text[:200]}")
         try:
@@ -147,7 +172,8 @@ def make_llm(settings):
     if provider == "gemini":
         return OpenAICompatLLM(settings.llm_api_key, settings.llm_model,
                                settings.llm_base_url or "https://generativelanguage.googleapis.com/v1beta/openai",
-                               reasoning_effort=settings.llm_reasoning)
+                               reasoning_effort=settings.llm_reasoning,
+                               fallback_model=settings.llm_fallback_model or "gemini-flash-lite-latest")
     if provider == "openai":
         return OpenAICompatLLM(settings.llm_api_key, settings.llm_model,
                                settings.llm_base_url or "https://api.openai.com/v1",

@@ -83,7 +83,6 @@ def handle_update(app, update: dict, send) -> None:
         elif cmd:
             send(chat_id, "Não conheço esse comando. " + HELP)
         else:
-            send(chat_id, "Um segundo… ⏳")  # aviso imediato; a resposta real vem logo depois
             t0 = _time.monotonic()
             send(chat_id, ack_for(text))  # resposta imediata; o resultado vem em seguida
             try:

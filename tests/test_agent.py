@@ -149,3 +149,37 @@ def test_plain_remove_markdown():
     from app.agent.loop import plain
     assert plain("Pronto! Adicionei **Dança** para amanhã.") == "Pronto! Adicionei Dança para amanhã."
     assert plain("* um\n* dois") == "• um\n• dois"
+
+
+def test_gemini_503_tenta_de_novo_e_usa_modelo_reserva():
+    import httpx
+    from app.agent.llm import OpenAICompatLLM
+    seen = []
+
+    def handler(req):
+        import json as _j
+        model = _j.loads(req.content)["model"]
+        seen.append(model)
+        if model == "principal":
+            return httpx.Response(503, json={"error": {"status": "UNAVAILABLE"}})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "ok"}}]})
+
+    llm = OpenAICompatLLM("k", "principal", "http://x", client=httpx.Client(transport=httpx.MockTransport(handler)),
+                          fallback_model="reserva", sleep=lambda s: None)
+    reply = llm.complete("sys", [{"role": "user", "content": "oi"}], [])
+    assert reply.text == "ok"
+    assert seen == ["principal", "principal", "principal", "reserva"]
+
+
+def test_erro_503_vira_mensagem_amigavel():
+    from app.agent.llm import LLMError
+    from app.agent.loop import run_agent
+    from tests.conftest import NOW
+
+    class Busy:
+        def complete(self, *a, **k):
+            raise LLMError("LLM 503: UNAVAILABLE")
+
+    import datetime as dt
+    reply, _ = run_agent(None, Busy(), [], "oi", NOW, "America/Sao_Paulo")
+    assert "sobrecarregado" in reply and "503" not in reply

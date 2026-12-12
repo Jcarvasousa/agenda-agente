@@ -80,7 +80,10 @@ def run_agent(db: Session, llm, history: list[dict], user_text: str, now: dateti
             reply = llm.complete(system, history, TOOLS)
         except LLMError as e:
             history.pop() if history and history[-1]["role"] == "user" else None
-            return f"Não consegui falar com o modelo agora ({e}). Tenta de novo em instantes.", actions
+            print("agente: erro do modelo:", str(e)[:300], flush=True)
+            busy = any(code in str(e) for code in ("503", "429"))
+            return ("O modelo está sobrecarregado agora. Tenta de novo em instantes." if busy
+                    else "Não consegui falar com o modelo agora. Tenta de novo em instantes."), actions
         if not reply.tool_calls:
             text = plain(reply.text) or "Feito."
             history.append({"role": "assistant", "content": text})
