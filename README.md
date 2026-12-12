@@ -23,8 +23,9 @@ Sem `LLM_API_KEY` o app usa um modelo simulado (entende pedidos simples em portu
 | Variável | Para quê |
 |---|---|
 | `DATABASE_URL` | Postgres no Railway (cai para SQLite local se vazio) |
-| `LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL` / `LLM_BASE_URL` | `fake`, `openai` (qualquer API compatível) ou `anthropic` |
+| `LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL` / `LLM_BASE_URL` | `fake`, `gemini` (camada gratuita), `openai` (qualquer API compatível) ou `anthropic` |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_OWNER_ID` | bot do Telegram (defina o owner para só você usar) |
+| `LLM_REASONING_EFFORT` | opcional: `low` deixa as respostas mais rápidas e gasta menos cota |
 | `NOTIFY_MORNING`, `NOTIFY_AFTERNOON`, `NOTIFY_EVENING`, `NOTIFY_GRACE_MIN`, `QUIET_START`, `QUIET_END` | horários dos 3 avisos (padrão 06:20, 13:00, 18:00), tolerância de atraso em minutos e silêncio |
 | `APP_TOKEN` | senha simples para a API/app |
 
@@ -37,7 +38,7 @@ Sem `LLM_API_KEY` o app usa um modelo simulado (entende pedidos simples em portu
 ```bash
 PYTHONPATH=. python -m pytest -q
 ```
-30 testes: regras do dia, API, agente (com modelo simulado e APIs mockadas) e proatividade/Telegram.
+31 testes: regras do dia, API, agente (com modelo simulado e APIs mockadas) e proatividade/Telegram.
 
 ## Estrutura
 `app/rules.py` regras puras · `app/service.py` agenda · `app/agent/` ferramentas, laço, adaptadores de LLM, modo demo ·

@@ -107,3 +107,29 @@ def test_llm_error_is_friendly(client):
     client.app_ref.state.llm = Boom()
     r = chat(client, "oi")
     assert "Não consegui" in r["reply"]
+
+
+def test_gemini_provider_echoes_extra_content_and_reasoning(client):
+    from app.agent.llm import make_llm
+    from app.config import Settings
+    seen = []
+
+    def handler(req: httpx.Request):
+        seen.append((str(req.url), json.loads(req.content)))
+        return httpx.Response(200, json={"choices": [{"message": {"content": None, "tool_calls": [
+            {"id": "", "type": "function", "extra_content": {"google": {"thought_signature": "SIG"}},
+             "function": {"name": "list_events", "arguments": '{"day":"2026-12-19"}'}}]}}]})
+
+    llm = make_llm(Settings(llm_provider="gemini", llm_api_key="k", llm_model="m", llm_reasoning="low"))
+    assert llm.base_url == "https://generativelanguage.googleapis.com/v1beta/openai"
+    llm.client = httpx.Client(transport=httpx.MockTransport(handler))
+    out = llm.complete("sys", [{"role": "user", "content": "oi"}], TOOLS)
+    call = out.tool_calls[0]
+    assert call.id == "call_0" and call.extra == {"google": {"thought_signature": "SIG"}}   # id vazio ganha um id
+    hist = [{"role": "user", "content": "oi"},
+            {"role": "assistant", "content": "", "tool_calls": [{"id": call.id, "name": call.name, "args": call.args, "extra": call.extra}]},
+            {"role": "tool", "tool_call_id": call.id, "name": call.name, "content": "{}"}]
+    llm.complete("sys", hist, TOOLS)
+    url, body = seen[1]
+    assert url.endswith("/chat/completions") and body["reasoning_effort"] == "low"
+    assert body["messages"][2]["tool_calls"][0]["extra_content"] == {"google": {"thought_signature": "SIG"}}

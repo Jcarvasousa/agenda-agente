@@ -61,7 +61,8 @@ def run_agent(db: Session, llm, history: list[dict], user_text: str, now: dateti
             trim_history(history)
             return text, actions
         history.append({"role": "assistant", "content": reply.text,
-                        "tool_calls": [{"id": c.id, "name": c.name, "args": c.args} for c in reply.tool_calls]})
+                        "tool_calls": [{"id": c.id, "name": c.name, "args": c.args, "extra": c.extra}
+                                       for c in reply.tool_calls]})
         for c in reply.tool_calls:
             result = execute_tool(db, c.name, c.args, today=now.date(), source=source)
             actions.append({"tool": c.name, "args": c.args, "status": result.get("status"),

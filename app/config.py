@@ -21,6 +21,7 @@ class Settings:
     llm_api_key: str = ""
     llm_model: str = ""
     llm_base_url: str = ""
+    llm_reasoning: str = ""
     telegram_token: str = ""
     telegram_owner_id: str = ""
     notify_morning: time = field(default_factory=lambda: time(6, 20))
@@ -50,6 +51,7 @@ def load_settings() -> Settings:
         llm_api_key=os.getenv("LLM_API_KEY", ""),
         llm_model=os.getenv("LLM_MODEL", ""),
         llm_base_url=os.getenv("LLM_BASE_URL", ""),
+        llm_reasoning=os.getenv("LLM_REASONING_EFFORT", ""),
         telegram_token=os.getenv("TELEGRAM_BOT_TOKEN", ""),
         telegram_owner_id=os.getenv("TELEGRAM_OWNER_ID", ""),
         notify_morning=_time(os.getenv("NOTIFY_MORNING", ""), "06:20"),

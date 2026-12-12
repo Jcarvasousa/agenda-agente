@@ -20,6 +20,7 @@ class ToolCall:
     id: str
     name: str
     args: dict
+    extra: dict | None = None  # ex.: thought signature do Gemini; precisa voltar na próxima chamada
 
 
 @dataclass
@@ -32,8 +33,8 @@ class OpenAICompatLLM:
     """Qualquer API compatível com /chat/completions (OpenAI, Groq, OpenRouter, Gemini-compat...)."""
 
     def __init__(self, api_key: str, model: str, base_url: str = "https://api.openai.com/v1",
-                 client: httpx.Client | None = None):
-        self.api_key, self.model = api_key, model
+                 client: httpx.Client | None = None, reasoning_effort: str = ""):
+        self.api_key, self.model, self.reasoning_effort = api_key, model, reasoning_effort
         self.base_url = base_url.rstrip("/")
         self.client = client or httpx.Client(timeout=45)
 
@@ -41,10 +42,14 @@ class OpenAICompatLLM:
         out = [{"role": "system", "content": system}]
         for m in messages:
             if m["role"] == "assistant" and m.get("tool_calls"):
-                out.append({"role": "assistant", "content": m.get("content") or None, "tool_calls": [
-                    {"id": c["id"], "type": "function",
-                     "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}}
-                    for c in m["tool_calls"]]})
+                calls = []
+                for c in m["tool_calls"]:
+                    d = {"id": c["id"], "type": "function",
+                         "function": {"name": c["name"], "arguments": json.dumps(c["args"], ensure_ascii=False)}}
+                    if c.get("extra"):
+                        d["extra_content"] = c["extra"]
+                    calls.append(d)
+                out.append({"role": "assistant", "content": m.get("content") or None, "tool_calls": calls})
             elif m["role"] == "tool":
                 out.append({"role": "tool", "tool_call_id": m["tool_call_id"], "content": m["content"]})
             else:
@@ -54,18 +59,20 @@ class OpenAICompatLLM:
     def complete(self, system, messages, tools) -> LLMReply:
         body = {"model": self.model, "messages": self._messages(system, messages),
                 "tools": [{"type": "function", "function": t} for t in tools]}
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort
         r = self.client.post(f"{self.base_url}/chat/completions", json=body,
                              headers={"Authorization": f"Bearer {self.api_key}"})
         if r.status_code != 200:
             raise LLMError(f"LLM {r.status_code}: {r.text[:200]}")
         msg = r.json()["choices"][0]["message"]
         calls = []
-        for c in msg.get("tool_calls") or []:
+        for i, c in enumerate(msg.get("tool_calls") or []):
             try:
                 args = json.loads(c["function"].get("arguments") or "{}")
             except json.JSONDecodeError:
                 args = {}
-            calls.append(ToolCall(c["id"], c["function"]["name"], args))
+            calls.append(ToolCall(c.get("id") or f"call_{i}", c["function"]["name"], args, c.get("extra_content")))
         return LLMReply(text=msg.get("content") or "", tool_calls=calls)
 
 
@@ -123,7 +130,12 @@ def make_llm(settings):
         raise LLMError("defina LLM_API_KEY e LLM_MODEL (ou use LLM_PROVIDER=fake)")
     if provider == "anthropic":
         return AnthropicLLM(settings.llm_api_key, settings.llm_model, settings.llm_base_url)
+    if provider == "gemini":
+        return OpenAICompatLLM(settings.llm_api_key, settings.llm_model,
+                               settings.llm_base_url or "https://generativelanguage.googleapis.com/v1beta/openai",
+                               reasoning_effort=settings.llm_reasoning)
     if provider == "openai":
         return OpenAICompatLLM(settings.llm_api_key, settings.llm_model,
-                               settings.llm_base_url or "https://api.openai.com/v1")
+                               settings.llm_base_url or "https://api.openai.com/v1",
+                               reasoning_effort=settings.llm_reasoning)
     raise LLMError(f"LLM_PROVIDER desconhecido: {provider}")
