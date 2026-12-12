@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from . import rules, service
 from .agent.loop import run_agent
-from .schemas import ChatIn, EventIn, EventPatch
+from .schemas import ChatIn, EventIn, EventPatch, RoutineIn, RoutinePatch
 
 router = APIRouter(prefix="/api")
 
@@ -91,14 +91,17 @@ def create(body: EventIn, db: Session = Depends(get_db)):
         raise HTTPException(422, str(e))
     if res["status"] == "conflict":
         raise HTTPException(409, {"message": "conflito de horário", "conflicts": res["conflicts"]})
+    res["view"] = service.day_view(db, body.day)      # o app desenha na hora, sem pedir o dia de novo
     return res
 
 
 @router.patch("/events/{event_id}", dependencies=[Depends(require_token)])
 def patch(event_id: int, body: EventPatch, db: Session = Depends(get_db)):
     try:
-        return service.update_event(db, event_id, changes=body.model_dump(exclude={"clear_time"}),
-                                    clear_time=body.clear_time)
+        res = service.update_event(db, event_id, changes=body.model_dump(exclude={"clear_time"}),
+                                   clear_time=body.clear_time)
+        res["view"] = service.day_view(db, date.fromisoformat(res["event"]["day"]))
+        return res
     except service.NotFound as e:
         raise HTTPException(404, str(e))
     except ValueError as e:
@@ -114,9 +117,49 @@ def remove(event_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/events/{event_id}/toggle", dependencies=[Depends(require_token)])
-def toggle(event_id: int, db: Session = Depends(get_db)):
+def toggle(event_id: int, done: bool | None = None, db: Session = Depends(get_db)):
     try:
-        return service.toggle_done(db, event_id)
+        return service.toggle_done(db, event_id, done)
+    except service.NotFound as e:
+        raise HTTPException(404, str(e))
+
+
+@router.get("/routines", dependencies=[Depends(require_token)])
+def routines(db: Session = Depends(get_db)):
+    return {"routines": [service.routine_dict(r) for r in service.list_routines(db)]}
+
+
+@router.post("/routines", status_code=201, dependencies=[Depends(require_token)])
+def routine_create(body: RoutineIn, db: Session = Depends(get_db)):
+    try:
+        return service.create_routine(db, title=body.title, period=body.period, emoji=body.emoji,
+                                      weekdays=body.weekdays)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.patch("/routines/{routine_id}", dependencies=[Depends(require_token)])
+def routine_patch(routine_id: int, body: RoutinePatch, db: Session = Depends(get_db)):
+    try:
+        return service.update_routine(db, routine_id, changes=body.model_dump())
+    except service.NotFound as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+
+
+@router.delete("/routines/{routine_id}", dependencies=[Depends(require_token)])
+def routine_delete(routine_id: int, db: Session = Depends(get_db)):
+    try:
+        return service.delete_routine(db, routine_id)
+    except service.NotFound as e:
+        raise HTTPException(404, str(e))
+
+
+@router.post("/routines/{routine_id}/toggle", dependencies=[Depends(require_token)])
+def routine_toggle(routine_id: int, day: date, done: bool | None = None, db: Session = Depends(get_db)):
+    try:
+        return service.toggle_routine(db, routine_id, day, done)
     except service.NotFound as e:
         raise HTTPException(404, str(e))
 

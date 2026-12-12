@@ -47,3 +47,17 @@ class EventPatch(BaseModel):
 class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     channel: str = "app"
+
+
+class RoutineIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    period: str
+    emoji: str | None = None
+    weekdays: str | None = None
+
+
+class RoutinePatch(BaseModel):
+    title: str | None = None
+    period: str | None = None
+    emoji: str | None = None
+    weekdays: str | None = None

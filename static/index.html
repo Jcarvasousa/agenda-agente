@@ -57,13 +57,19 @@
   <div class="scrim" data-close></div>
   <form class="sheet" id="evForm">
     <div class="sheet-head"><b id="evHead">Novo compromisso</b><button type="button" class="ghost" data-close aria-label="Fechar">✕</button></div>
-    <label>O quê<input id="fTitle" required maxlength="120" placeholder="Ex.: Dança"></label>
-    <label>Dia<input id="fDay" type="date" required></label>
-    <div class="two">
-      <label>Início<input id="fStart" type="time"></label>
-      <label>Fim<input id="fEnd" type="time"></label>
+    <div class="seg" id="fKind">
+      <button type="button" data-k="event" class="on">📌 Compromisso</button>
+      <button type="button" data-k="routine">🔁 Rotina diária</button>
     </div>
-    <label>Sem horário? Período<select id="fPeriod">
+    <label>O quê<input id="fTitle" required maxlength="120" placeholder="Ex.: Dança"></label>
+    <div id="fWhen">
+      <label>Dia<input id="fDay" type="date"></label>
+      <div class="two">
+        <label>Início<input id="fStart" type="time"></label>
+        <label>Fim<input id="fEnd" type="time"></label>
+      </div>
+    </div>
+    <label><span id="fPeriodLabel">Sem horário? Período</span><select id="fPeriod">
       <option value="">—</option><option value="manha">🌅 Manhã</option><option value="tarde">🌤️ Tarde</option>
       <option value="noite">🌙 Noite</option></select></label>
     <p class="err" id="fErr" hidden></p>

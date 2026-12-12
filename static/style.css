@@ -90,3 +90,18 @@ label input,label select{display:block;width:100%;margin-top:5px;padding:12px 14
 .toast[hidden]{display:none}
 .toast button{color:#ffb79e;font-weight:800}
 @media (min-width:700px){body{background:#F1EADB}#app{background:var(--cream);box-shadow:0 0 0 1px var(--line)}}
+
+.seg{display:flex;gap:6px;background:var(--line);padding:4px;border-radius:14px;margin-bottom:12px}
+.seg button{flex:1;border:0;background:transparent;font:inherit;font-weight:700;font-size:.9rem;padding:9px 8px;border-radius:11px;color:var(--muted)}
+.seg button.on{background:var(--paper);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.seg[hidden]{display:none}
+
+/* resposta imediata ao toque */
+html,body,button,input,select,.card,.day{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.card{transition:opacity .12s,background .12s}
+.check{position:relative;transition:background .1s,border-color .1s,transform .1s}
+.check::before{content:"";position:absolute;inset:-8px}
+.check:active{transform:scale(.88)}
+.edit{flex:none;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.55);color:var(--muted);font-size:1rem;display:grid;place-items:center;position:relative}
+.edit::before{content:"";position:absolute;inset:-6px}
+.edit:active{transform:scale(.9)}

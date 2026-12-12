@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, time
 
-from sqlalchemy import Boolean, Date, DateTime, Integer, String, Text, Time
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, Time
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base
@@ -41,3 +41,26 @@ class NotificationLog(Base):
 
     key: Mapped[str] = mapped_column(String(120), primary_key=True)
     sent_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class Routine(Base):
+    """Tarefa fixa de um período, sem horário, que volta todo dia (ou em certos dias da semana) zerada."""
+
+    __tablename__ = "routines"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    title: Mapped[str] = mapped_column(String(120))
+    emoji: Mapped[str] = mapped_column(String(8), default="✨")
+    period: Mapped[str] = mapped_column(String(10))            # manha | tarde | noite
+    weekdays: Mapped[str] = mapped_column(String(7), default="0123456")  # 0=segunda … 6=domingo
+    position: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class RoutineCheck(Base):
+    """Marca que a rotina foi feita naquele dia. Cada dia começa zerado: sem linha = não feita."""
+
+    __tablename__ = "routine_checks"
+
+    routine_id: Mapped[int] = mapped_column(Integer, ForeignKey("routines.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)

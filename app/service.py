@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from . import rules
-from .models import Event, Setting
+from .models import Routine, RoutineCheck, Event, Setting
 
 DEFAULT_EMOJI = "📌"
 
@@ -105,7 +105,9 @@ def day_view(db: Session, day: date) -> dict:
     groups = {p: [] for p in rules.PERIODS}
     for ev in evs:
         groups[rules.period_of(ev.start, ev.period_hint)].append(event_dict(ev))
-    done = sum(1 for e in evs if e.done)
+    rts = routines_of_day(db, day)
+    for r, done in rts:
+        groups[r.period].append(routine_item(r, day, done))   # rotina vem depois dos compromissos com horário
     return {
         "day": day.isoformat(),
         "label": rules.fmt_day_pt(day),
@@ -113,7 +115,8 @@ def day_view(db: Session, day: date) -> dict:
             {"key": p, "label": rules.PERIOD_LABEL[p], "emoji": rules.PERIOD_EMOJI[p], "events": groups[p]}
             for p in rules.PERIODS if groups[p] or p != "qualquer"
         ],
-        "summary": {"total": len(evs), "done": done},
+        "summary": {"total": len(evs) + len(rts),
+                    "done": sum(1 for e in evs if e.done) + sum(1 for _, d in rts if d)},
     }
 
 
@@ -130,6 +133,102 @@ def week_view(db: Session, start: date) -> list[dict]:
 def free_slots_of_day(db: Session, day: date, min_minutes: int = 30) -> list[dict]:
     slots = rules.free_slots(events_of_day(db, day), min_minutes=min_minutes)
     return [{"start": a.strftime("%H:%M"), "end": b.strftime("%H:%M")} for a, b in slots]
+
+
+# ---- rotina: tarefas fixas por período, sem horário, que voltam todo dia zeradas ----
+ROUTINE_PERIODS = ("manha", "tarde", "noite")
+
+
+def _weekdays(value) -> str:
+    raw = "0123456" if value in (None, "") else "".join(sorted(set(str(value))))
+    if not raw or any(c not in "0123456" for c in raw):
+        raise ValueError("weekdays deve usar dígitos de 0 (segunda) a 6 (domingo)")
+    return raw
+
+
+def routine_dict(r: Routine) -> dict:
+    return {"id": r.id, "title": r.title, "emoji": r.emoji, "period": r.period, "weekdays": r.weekdays,
+            "every_day": r.weekdays == "0123456"}
+
+
+def routine_item(r: Routine, day: date, done: bool) -> dict:
+    """Formato de um item de rotina dentro da visão do dia (mesmo desenho dos eventos, sem horário)."""
+    return {"id": 100000 + r.id, "rid": r.id, "kind": "routine", "title": r.title, "emoji": r.emoji,
+            "day": day.isoformat(), "start": None, "end": None, "period": r.period, "done": done,
+            "source": "rotina", "notes": "", "every_day": r.weekdays == "0123456"}
+
+
+def list_routines(db: Session) -> list[Routine]:
+    order = {p: i for i, p in enumerate(ROUTINE_PERIODS)}
+    rows = db.scalars(select(Routine).order_by(Routine.position, Routine.id)).all()
+    return sorted(rows, key=lambda r: order.get(r.period, 9))
+
+
+def routines_of_day(db: Session, day: date) -> list[tuple[Routine, bool]]:
+    done_ids = set(db.scalars(select(RoutineCheck.routine_id).where(RoutineCheck.day == day)).all())
+    return [(r, r.id in done_ids) for r in list_routines(db) if str(day.weekday()) in r.weekdays]
+
+
+def get_routine(db: Session, routine_id: int) -> Routine:
+    r = db.get(Routine, routine_id)
+    if r is None:
+        raise NotFound(f"rotina {routine_id} não existe")
+    return r
+
+
+def create_routine(db: Session, *, title: str, period: str, emoji: str | None = None, weekdays=None) -> dict:
+    title = (title or "").strip()
+    if not title:
+        raise ValueError("título vazio")
+    if period not in ROUTINE_PERIODS:
+        raise ValueError("period deve ser manha, tarde ou noite")
+    dup = db.scalar(select(Routine).where(Routine.period == period, Routine.title.ilike(title)))
+    if dup:  # pedir duas vezes não duplica
+        return {"status": "exists", "routine": routine_dict(dup)}
+    pos = len(db.scalars(select(Routine.id).where(Routine.period == period)).all())
+    r = Routine(title=title[:120], emoji=(emoji or rules.guess_emoji(title))[:8], period=period,
+                weekdays=_weekdays(weekdays), position=pos)
+    db.add(r)
+    db.commit()
+    return {"status": "created", "routine": routine_dict(r)}
+
+
+def update_routine(db: Session, routine_id: int, *, changes: dict) -> dict:
+    r = get_routine(db, routine_id)
+    if changes.get("title"):
+        r.title = changes["title"].strip()[:120]
+    if changes.get("emoji"):
+        r.emoji = changes["emoji"][:8]
+    if changes.get("period"):
+        if changes["period"] not in ROUTINE_PERIODS:
+            raise ValueError("period deve ser manha, tarde ou noite")
+        r.period = changes["period"]
+    if changes.get("weekdays") is not None:
+        r.weekdays = _weekdays(changes["weekdays"])
+    db.commit()
+    return {"status": "updated", "routine": routine_dict(r)}
+
+
+def delete_routine(db: Session, routine_id: int) -> dict:
+    r = get_routine(db, routine_id)
+    info = routine_dict(r)
+    for chk in db.scalars(select(RoutineCheck).where(RoutineCheck.routine_id == r.id)).all():
+        db.delete(chk)
+    db.delete(r)
+    db.commit()
+    return {"status": "deleted", "routine": info}
+
+
+def toggle_routine(db: Session, routine_id: int, day: date, done: bool | None = None) -> dict:
+    r = get_routine(db, routine_id)
+    chk = db.get(RoutineCheck, (r.id, day))
+    want = (chk is None) if done is None else done
+    if want and chk is None:
+        db.add(RoutineCheck(routine_id=r.id, day=day))
+    elif not want and chk is not None:
+        db.delete(chk)
+    db.commit()
+    return {"status": "updated", "routine": routine_dict(r), "day": day.isoformat(), "done": want}
 
 
 # ---- configurações simples (pausa de notificações, dono do Telegram) ----

@@ -89,3 +89,18 @@ WEEKDAYS_PT = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "dom
 
 def fmt_day_pt(d: date) -> str:
     return f"{WEEKDAYS_PT[d.weekday()]}, {d.day:02d}/{d.month:02d}"
+
+
+_EMOJI_HINTS = [("banho", "🚿"), ("cama", "🛏️"), ("dente", "🪥"), ("escov", "🪥"), ("almo", "🍽️"), ("jantar", "🍲"),
+                ("café", "☕"), ("cafe", "☕"), ("estud", "📚"), ("ler", "📖"), ("leitura", "📖"), ("treino", "🏋️"),
+                ("academia", "🏋️"), ("remédio", "💊"), ("remedio", "💊"), ("água", "💧"), ("agua", "💧"),
+                ("medit", "🧘"), ("louça", "🍽️"), ("louca", "🍽️"), ("roupa", "👕"), ("dormir", "😴"),
+                ("caminh", "🚶"), ("trabalho", "💼"), ("lanche", "🥪")]
+
+
+def guess_emoji(title: str) -> str:
+    t = title.lower()
+    for key, emoji in _EMOJI_HINTS:
+        if key in t:
+            return emoji
+    return "✨"

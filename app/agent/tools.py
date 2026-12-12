@@ -73,6 +73,45 @@ TOOLS = [
                        "required": ["event_id"]},
     },
     {
+        "name": "add_routine",
+        "description": "Cria uma tarefa de ROTINA: fixa, sem horário, que aparece todo dia num período (manhã, tarde "
+                       "ou noite) e volta zerada a cada dia. Use quando o usuário disser 'todo dia', 'rotina', "
+                       "'sempre' ou listar hábitos diários (tomar banho, arrumar a cama...). Pode chamar várias vezes "
+                       "na mesma resposta, uma por tarefa.",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "Título curto, ex: 'Tomar banho'"},
+                "period": {"type": "string", "enum": ["manha", "tarde", "noite"]},
+                "emoji": {"type": "string"},
+                "weekdays": {"type": "string",
+                             "description": "Dias da semana em dígitos, 0=segunda … 6=domingo. Omitir = todo dia. "
+                                            "Ex.: '01234' = dias úteis"},
+            },
+            "required": ["title", "period"],
+        },
+    },
+    {
+        "name": "list_routines",
+        "description": "Lista as tarefas de rotina cadastradas (com id).",
+        "parameters": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "delete_routine",
+        "description": "Remove uma tarefa de rotina pelo id (use list_routines antes para achar o id).",
+        "parameters": {"type": "object", "properties": {"routine_id": {"type": "integer"}},
+                       "required": ["routine_id"]},
+    },
+    {
+        "name": "complete_routine",
+        "description": "Marca uma tarefa de rotina como feita num dia (padrão: hoje), ou desfaz com done=false. "
+                       "Use list_routines antes para achar o id.",
+        "parameters": {"type": "object",
+                       "properties": {"routine_id": {"type": "integer"}, "done": {"type": "boolean"},
+                                      "day": {"type": "string", "description": "YYYY-MM-DD, opcional (padrão hoje)"}},
+                       "required": ["routine_id"]},
+    },
+    {
         "name": "find_free_slots",
         "description": "Janelas livres de um dia (08:00–22:00).",
         "parameters": {"type": "object",
@@ -141,6 +180,16 @@ def execute_tool(db: Session, name: str, args: dict, *, today: date, source: str
             return service.delete_event(db, int(args["event_id"]))
         if name == "complete_event":
             return service.toggle_done(db, int(args["event_id"]), args.get("done", True))
+        if name == "add_routine":
+            return service.create_routine(db, title=str(args.get("title", "")), period=str(args.get("period", "")),
+                                          emoji=args.get("emoji"), weekdays=args.get("weekdays"))
+        if name == "list_routines":
+            return {"status": "ok", "routines": [service.routine_dict(r) for r in service.list_routines(db)]}
+        if name == "delete_routine":
+            return service.delete_routine(db, int(args["routine_id"]))
+        if name == "complete_routine":
+            day = _day(args["day"]) if args.get("day") else today
+            return service.toggle_routine(db, int(args["routine_id"]), day, args.get("done", True))
         if name == "find_free_slots":
             return {"status": "ok", "slots": service.free_slots_of_day(
                 db, _day(args.get("day")), int(args.get("min_minutes") or 30))}

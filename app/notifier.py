@@ -25,18 +25,22 @@ def in_quiet_hours(t: time, start: time, end: time) -> bool:
 
 def format_day_text(db: Session, day: date, today: date | None = None) -> str:
     evs = service.events_of_day(db, day)
+    rts = service.routines_of_day(db, day)
     head = rules.fmt_day_pt(day)
-    if not evs:
+    if not evs and not rts:
         return f"{head}: nada marcado. Dia livre! 🎉"
     lines = []
     for p in rules.PERIODS:
         group = [e for e in evs if rules.period_of(e.start, e.period_hint) == p]
-        if not group:
+        routine = [(r, d) for r, d in rts if r.period == p]
+        if not group and not routine:
             continue
         lines.append(f"{rules.PERIOD_EMOJI[p]} {rules.PERIOD_LABEL[p]}")
         for e in group:
             hora = e.start.strftime("%H:%M") + (f"–{e.end.strftime('%H:%M')}" if e.end else "") if e.start else "sem hora"
             lines.append(f"  {'✅' if e.done else '•'} {hora} {e.emoji} {e.title}")
+        for r, done in routine:
+            lines.append(f"  {'✅' if done else '•'} {r.emoji} {r.title}")
     return f"{head}\n" + "\n".join(lines)
 
 
@@ -66,11 +70,14 @@ def notice_text(db: Session, day: date, period: str) -> str | None:
     of = lambda *ps: [e for e in pending if rules.period_of(e.start, e.period_hint) in ps]
     mine = of("manha", "qualquer") if period == "manha" else of(period)
     tomorrow = service.events_of_day(db, day + timedelta(days=1)) if period == "noite" else []
-    if not mine and not tomorrow:
+    routine_pending = [r for r, done in service.routines_of_day(db, day) if not done]
+    rmine = [r for r in routine_pending if r.period == period]
+    if not mine and not rmine and not tomorrow:
         return None
     parts = []
-    if mine:
-        parts.append(HEAD[period] + "\n" + "\n".join(_line(e) for e in mine))
+    if mine or rmine:
+        lines = [_line(e) for e in mine] + [f"  • {r.emoji} {r.title}" for r in rmine]
+        parts.append(HEAD[period] + "\n" + "\n".join(lines))
         pairs = _conflict_pairs(mine)
         if pairs:
             a, b = pairs[0]
@@ -80,7 +87,8 @@ def notice_text(db: Session, day: date, period: str) -> str | None:
     elif period == "noite":
         parts.append("🌙 Nada marcado para esta noite.")
     if period == "manha":
-        t, n = len(of("tarde")), len(of("noite"))
+        t = len(of("tarde")) + sum(1 for r in routine_pending if r.period == "tarde")
+        n = len(of("noite")) + sum(1 for r in routine_pending if r.period == "noite")
         later = [f"{x} {w}" for x, w in ((t, "à tarde"), (n, "à noite")) if x]
         if later:
             parts.append("Mais tarde: " + " e ".join(later) + ".")

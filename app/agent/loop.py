@@ -14,7 +14,8 @@ from .tools import TOOLS, execute_tool
 
 MAX_STEPS = 6
 MAX_HISTORY = 30
-WRITE_TOOLS = {"add_event", "update_event", "delete_event", "complete_event"}
+WRITE_TOOLS = {"add_event", "update_event", "delete_event", "complete_event",
+               "add_routine", "delete_routine", "complete_routine"}
 
 
 def build_system(now: datetime, tz_name: str) -> str:
@@ -29,6 +30,9 @@ def build_system(now: datetime, tz_name: str) -> str:
         "- Para apagar, alterar ou concluir: use list_events antes para achar o id. Nunca chute id.\n"
         "- Se add_event retornar status=conflict, avise o usuário do conflito e pergunte se marca mesmo assim "
         "ou em outro horário. Só use force=true depois que ele confirmar.\n"
+        "- ROTINA é diferente de evento: tarefa fixa, sem horário, que volta todo dia (tomar banho, arrumar a cama, "
+        "almoço). Use add_routine quando o usuário pedir 'todo dia', 'rotina' ou listar hábitos diários, uma chamada "
+        "por tarefa, escolhendo o período (manha/tarde/noite). Para apagar ou marcar feita, use list_routines antes.\n"
         "- Escolha um emoji que combine com o evento.\n"
         "- Responda confirmando o que foi feito (título, dia, horário). Não use listas longas."
     )
@@ -64,6 +68,12 @@ def _quick_confirmation(call, result: dict, today) -> str | None:
         when = f"{label}, {d.day:02d}/{d.month:02d}" if label else rules.fmt_day_pt(d)
         hora = f" às {ev['start']}" if ev.get("start") else ""
         return f"Pronto! Adicionei {ev.get('emoji') or '📌'} {ev['title']} para {when}{hora}."
+    if call.name == "add_routine" and result.get("status") in ("created", "exists"):
+        r = result["routine"]
+        per = {"manha": "de manhã", "tarde": "à tarde", "noite": "à noite"}[r["period"]]
+        quando = "todo dia" if r.get("every_day") else "nos dias escolhidos"
+        verbo = "Adicionei à rotina" if result["status"] == "created" else "Já estava na rotina:"
+        return f"Pronto! {verbo} {r['emoji']} {r['title']} ({per}, {quando})."
     if call.name == "delete_event" and result.get("status") == "deleted":
         return f"Pronto! Apaguei {ev.get('emoji') or ''} {ev.get('title', 'o evento')}.".replace("  ", " ")
     return None

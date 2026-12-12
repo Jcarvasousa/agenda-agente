@@ -10,6 +10,17 @@ const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
 const S = { today: ymd(new Date()), sel: null, config: {}, token: (() => { try { return localStorage.getItem("agenda_token") || ""; } catch { return ""; } })(), editing: null, lastDay: null };
 
+/* cache: mostra na hora o que já se sabe e atualiza por baixo */
+const cache = { day: {}, week: {} };
+try { Object.assign(cache.day, JSON.parse(localStorage.getItem("agenda_days") || "{}")); } catch {}
+S.pending = 0;
+function persistCache() {
+  try {
+    const keys = Object.keys(cache.day).sort().slice(-14);
+    localStorage.setItem("agenda_days", JSON.stringify(Object.fromEntries(keys.map((k) => [k, cache.day[k]]))));
+  } catch {}
+}
+
 async function login(t) {
   try {
     const r = await fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: t }) });
@@ -43,10 +54,21 @@ function toast(msg, actionLabel, action) {
 
 /* ---------- tela do dia ---------- */
 async function load() {
-  const ws = monday(S.sel);
-  const [day, week] = await Promise.all([api(`/api/days/${S.sel}`), api(`/api/week?start=${ws}`)]);
-  S.lastDay = day;
-  drawWeek(week.days); drawDay(day);
+  const sel = S.sel, ws = monday(sel);
+  if (cache.day[sel]) { S.lastDay = cache.day[sel]; drawDay(cache.day[sel]); }   // instantâneo
+  if (cache.week[ws]) drawWeek(cache.week[ws]);
+  const [day, week] = await Promise.all([api(`/api/days/${sel}`), api(`/api/week?start=${ws}`)]);
+  cache.day[sel] = day; cache.week[ws] = week.days; persistCache();
+  if (S.sel !== sel || S.pending) return;     // mudou de dia ou há toque em andamento: não atropela
+  S.lastDay = day; drawWeek(week.days); drawDay(day);
+}
+
+/* desenha na hora o resultado devolvido por uma escrita (1 ida ao servidor em vez de 2) */
+function applyView(view) {
+  cache.day[view.day] = view; S.sel = view.day; S.lastDay = view; persistCache();
+  const wk = cache.week[monday(view.day)]; if (wk) drawWeek(wk);
+  drawDay(view);
+  load().catch(() => {});                      // atualiza os pontinhos da semana por baixo
 }
 
 function drawWeek(days) {
@@ -78,41 +100,81 @@ function drawDay(day) {
 
 function card(e) {
   const c = el("div", `card c${e.id % 5}${e.done ? " done" : ""}`);
-  c.setAttribute("role", "button"); c.tabIndex = 0;
   const info = el("div", "info");
   const t = el("div", "title"); t.append(el("span", "t", e.title));
+  const routine = e.kind === "routine";
+  if (routine) t.append(el("span", "src", e.every_day ? "↻ todo dia" : "↻ rotina"));
   if (e.source === "agente") t.append(el("span", "src", "✦ agente"));
   if (e.source === "telegram") t.append(el("span", "src", "✈ telegram"));
-  info.append(t, el("div", "when", fmtRange(e)));
-  const ck = el("button", "check", "✓"); ck.setAttribute("aria-label", "Concluir");
-  ck.onclick = async (ev) => { ev.stopPropagation(); await api(`/api/events/${e.id}/toggle`, { method: "POST" }); load(); };
-  c.append(el("div", "bubble", e.emoji), info, ck);
-  c.onclick = () => openForm(e);
-  c.onkeydown = (ev) => { if (ev.key === "Enter") openForm(e); };
+  info.append(t, el("div", "when", routine ? "Sem horário" : fmtRange(e)));
+  const ed = el("button", "edit", "✎"); ed.type = "button"; ed.setAttribute("aria-label", "Editar");
+  ed.onclick = () => openForm(e);
+  const ck = el("button", "check", "✓"); ck.type = "button"; ck.setAttribute("aria-label", "Concluir");
+  ck.onclick = () => toggleItem(e, c);
+  c.append(el("div", "bubble", e.emoji), info, ed, ck);
   return c;
+}
+
+/* marca/desmarca NA HORA; o servidor é avisado por baixo e, se falhar, volta atrás */
+function toggleItem(e, node) {
+  const day = S.sel, want = !e.done;
+  e.done = want; node.classList.toggle("done", want);
+  S.pending++;
+  const url = e.kind === "routine" ? `/api/routines/${e.rid}/toggle?day=${day}&done=${want}` : `/api/events/${e.id}/toggle?done=${want}`;
+  api(url, { method: "POST" }).then(() => persistCache()).catch(() => {
+    e.done = !want; node.classList.toggle("done", !want); toast("Não consegui salvar. Tente de novo.");
+  }).finally(() => { S.pending--; });
 }
 
 function select(day) { S.sel = day; load(); }
 
-/* ---------- formulário de evento ---------- */
+/* ---------- formulário de evento / rotina ---------- */
+function setKind(k) {
+  S.kind = k;
+  document.querySelectorAll("#fKind button").forEach((b) => b.classList.toggle("on", b.dataset.k === k));
+  $("#fWhen").hidden = k === "routine";
+  $("#fPeriodLabel").textContent = k === "routine" ? "Período" : "Sem horário? Período";
+  $("#fTitle").placeholder = k === "routine" ? "Ex.: Tomar banho" : "Ex.: Dança";
+}
+document.querySelectorAll("#fKind button").forEach((b) => (b.onclick = () => setKind(b.dataset.k)));
+
 function openForm(e) {
   S.editing = e || null;
-  $("#evHead").textContent = e ? "Editar compromisso" : "Novo compromisso";
+  const isRoutine = e?.kind === "routine";
+  $("#evHead").textContent = isRoutine ? "Editar rotina" : e ? "Editar compromisso" : "Novo";
+  $("#fKind").hidden = !!e;                       // só escolhe o tipo ao criar
+  setKind(isRoutine ? "routine" : "event");
   $("#fTitle").value = e ? e.title : "";
-  $("#fDay").value = e ? e.day : S.sel;
+  $("#fDay").value = e && !isRoutine ? e.day : S.sel;
   $("#fStart").value = e?.start || ""; $("#fEnd").value = e?.end || "";
   $("#fPeriod").value = e && !e.start && e.period !== "qualquer" ? e.period : "";
-  $("#fDelete").hidden = !e; $("#fForce").hidden = true; $("#fErr").hidden = true;
+  $("#fDelete").hidden = !e; $("#fDelete").textContent = "Apagar"; S.confirmDel = false;
+  $("#fForce").hidden = true; $("#fErr").hidden = true;
   $("#evWrap").hidden = false; setTimeout(() => $("#fTitle").focus(), 50);
 }
 
 async function saveForm(force = false) {
+  const errBox = (m) => { const b = $("#fErr"); b.textContent = m; b.hidden = false; };
+  if (S.kind === "routine") {
+    const period = $("#fPeriod").value;
+    if (!period) return errBox("Escolha o período da rotina (manhã, tarde ou noite).");
+    const body = { title: $("#fTitle").value.trim(), period };
+    try {
+      if (S.editing) await api(`/api/routines/${S.editing.rid}`, { method: "PATCH", body: JSON.stringify(body) });
+      else await api("/api/routines", { method: "POST", body: JSON.stringify(body) });
+      $("#evWrap").hidden = true; load();
+    } catch (err) { errBox(err.message || "Não consegui salvar."); }
+    return;
+  }
+  if (!$("#fDay").value) return errBox("Escolha o dia.");
   const start = $("#fStart").value || null, end = $("#fEnd").value || null;
   const body = { title: $("#fTitle").value.trim(), day: $("#fDay").value, start, end, period_hint: start ? null : ($("#fPeriod").value || null) };
   try {
-    if (S.editing) await api(`/api/events/${S.editing.id}`, { method: "PATCH", body: JSON.stringify({ ...body, clear_time: !start }) });
-    else await api("/api/events", { method: "POST", body: JSON.stringify({ ...body, force }) });
-    $("#evWrap").hidden = true; S.sel = body.day; load();
+    let res;
+    if (S.editing) res = await api(`/api/events/${S.editing.id}`, { method: "PATCH", body: JSON.stringify({ ...body, clear_time: !start }) });
+    else res = await api("/api/events", { method: "POST", body: JSON.stringify({ ...body, force }) });
+    $("#evWrap").hidden = true;
+    if (res?.view) applyView(res.view); else { S.sel = body.day; load(); }
   } catch (err) {
     const box = $("#fErr");
     if (err.status === 409) {
@@ -124,7 +186,22 @@ async function saveForm(force = false) {
 }
 $("#evForm").onsubmit = (ev) => { ev.preventDefault(); saveForm(false); };
 $("#fForce").onclick = () => saveForm(true);
-$("#fDelete").onclick = async () => { await api(`/api/events/${S.editing.id}`, { method: "DELETE" }); $("#evWrap").hidden = true; load(); };
+$("#fDelete").onclick = () => {
+  const e = S.editing;
+  if (e.kind === "routine" && !S.confirmDel) {        // apagar rotina some de TODOS os dias: pede um 2º toque
+    S.confirmDel = true; $("#fDelete").textContent = "Apagar de todos os dias?"; return;
+  }
+  $("#evWrap").hidden = true;
+  if (S.lastDay) {                                     // some da tela agora
+    for (const p of S.lastDay.periods) p.events = p.events.filter((x) => x !== e && x.id !== e.id);
+    drawDay(S.lastDay);
+  }
+  S.pending++;
+  api(e.kind === "routine" ? `/api/routines/${e.rid}` : `/api/events/${e.id}`, { method: "DELETE" })
+    .then(() => { if (e.kind === "routine") { for (const k in cache.day) delete cache.day[k]; } })
+    .catch(() => toast("Não consegui apagar. Tente de novo."))
+    .finally(() => { S.pending--; load().catch(() => {}); });
+};
 
 /* ---------- agente ---------- */
 function bubble(cls, text) { const m = el("div", `msg ${cls}`, text); $("#log").append(m); $("#log").scrollTop = 1e9; return m; }
@@ -183,11 +260,13 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) load
 setInterval(() => { if (!document.hidden && $("#evWrap").hidden) load().catch(() => {}); }, 60000);
 
 (async function init() {
-  try { S.config = await fetch("/api/config").then((r) => r.json()); S.today = S.config.today; } catch {}
-  if (S.config.needs_token && S.token) await login(S.token);  // renova o cookie de 1 ano
-  S.sel = S.today;
+  S.sel = S.today;                                    // data do aparelho; corrigida abaixo se o servidor discordar
+  if (S.token) fetch("/api/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: S.token }) }).catch(() => {});
+  const first = load().catch(() => {});               // já pinta o cache enquanto a rede responde
+  try { S.config = await fetch("/api/config").then((r) => r.json()); if (S.config.today) S.today = S.config.today; } catch {}
+  if (S.sel !== S.today) { S.sel = S.today; load().catch(() => {}); }
   $("#modeTag").textContent = (S.config.demo ? "modo demo · IA simulada" : "IA conectada") + (S.config.telegram ? " · Telegram ligado" : "");
   bubble("ai", "Oi! Eu cuido da sua agenda. Peça coisas como:\n“adiciona dança dia 19 às 19h”\n“o que tenho amanhã?”\n“apaga o dentista de sexta”");
-  await load();
+  await first;
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 })();
