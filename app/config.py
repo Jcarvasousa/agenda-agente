@@ -23,9 +23,10 @@ class Settings:
     llm_base_url: str = ""
     telegram_token: str = ""
     telegram_owner_id: str = ""
-    briefing_time: time = field(default_factory=lambda: time(7, 30))
-    reminder_minutes: int = 30
-    evening_time: time = field(default_factory=lambda: time(20, 0))
+    notify_morning: time = field(default_factory=lambda: time(6, 20))
+    notify_afternoon: time = field(default_factory=lambda: time(13, 0))
+    notify_evening: time = field(default_factory=lambda: time(18, 0))
+    notify_grace_min: int = 60
     quiet_start: time = field(default_factory=lambda: time(0, 0))
     quiet_end: time = field(default_factory=lambda: time(6, 0))
     app_token: str = ""
@@ -51,9 +52,10 @@ def load_settings() -> Settings:
         llm_base_url=os.getenv("LLM_BASE_URL", ""),
         telegram_token=os.getenv("TELEGRAM_BOT_TOKEN", ""),
         telegram_owner_id=os.getenv("TELEGRAM_OWNER_ID", ""),
-        briefing_time=_time(os.getenv("BRIEFING_TIME", ""), "07:30"),
-        reminder_minutes=int(os.getenv("REMINDER_MINUTES", "30")),
-        evening_time=_time(os.getenv("EVENING_TIME", ""), "20:00"),
+        notify_morning=_time(os.getenv("NOTIFY_MORNING", ""), "06:20"),
+        notify_afternoon=_time(os.getenv("NOTIFY_AFTERNOON", ""), "13:00"),
+        notify_evening=_time(os.getenv("NOTIFY_EVENING", ""), "18:00"),
+        notify_grace_min=int(os.getenv("NOTIFY_GRACE_MIN", "60")),
         quiet_start=_time(os.getenv("QUIET_START", ""), "00:00"),
         quiet_end=_time(os.getenv("QUIET_END", ""), "06:00"),
         app_token=os.getenv("APP_TOKEN", ""),

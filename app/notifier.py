@@ -50,44 +50,61 @@ def _conflict_pairs(evs):
     return out
 
 
-def briefing_text(db: Session, day: date) -> str:
+def _line(e) -> str:
+    hora = e.start.strftime("%H:%M") + (f"–{e.end.strftime('%H:%M')}" if e.end else "") if e.start else "sem hora"
+    return f"  • {hora} {e.emoji} {e.title}"
+
+
+HEAD = {"manha": "☀️ Bom dia! Sua manhã:", "tarde": "🌤️ Sua tarde:", "noite": "🌙 Sua noite:"}
+
+
+def notice_text(db: Session, day: date, period: str) -> str | None:
+    """Texto do aviso daquele período, só com tarefas de HOJE ainda não concluídas.
+    Tarefas de dias passados nunca entram. Sem nada a avisar, devolve None (não manda mensagem)."""
     evs = service.events_of_day(db, day)
     pending = [e for e in evs if not e.done]
-    text = "☀️ Bom dia! " + format_day_text(db, day)
-    pairs = _conflict_pairs(evs)
-    if pairs:
-        a, b = pairs[0]
-        slots = rules.free_slots(evs, min_minutes=60)
-        sug = f" Sugestão: {slots[0][0].strftime('%H:%M')}–{slots[0][1].strftime('%H:%M')} está livre." if slots else ""
-        text += f"\n\n⚠️ {a.title} e {b.title} se sobrepõem.{sug} Quer que eu remarque? É só me responder aqui."
-    elif pending:
-        text += "\n\nQualquer ajuste, é só me mandar aqui."
-    return text
+    of = lambda *ps: [e for e in pending if rules.period_of(e.start, e.period_hint) in ps]
+    mine = of("manha", "qualquer") if period == "manha" else of(period)
+    tomorrow = service.events_of_day(db, day + timedelta(days=1)) if period == "noite" else []
+    if not mine and not tomorrow:
+        return None
+    parts = []
+    if mine:
+        parts.append(HEAD[period] + "\n" + "\n".join(_line(e) for e in mine))
+        pairs = _conflict_pairs(mine)
+        if pairs:
+            a, b = pairs[0]
+            slots = rules.free_slots(evs, min_minutes=60)
+            sug = f" Sugestão: {slots[0][0].strftime('%H:%M')}–{slots[0][1].strftime('%H:%M')} está livre." if slots else ""
+            parts.append(f"⚠️ {a.title} e {b.title} se sobrepõem.{sug} Quer que eu remarque? Responda aqui.")
+    elif period == "noite":
+        parts.append("🌙 Nada marcado para esta noite.")
+    if period == "manha":
+        t, n = len(of("tarde")), len(of("noite"))
+        later = [f"{x} {w}" for x, w in ((t, "à tarde"), (n, "à noite")) if x]
+        if later:
+            parts.append("Mais tarde: " + " e ".join(later) + ".")
+    if tomorrow:
+        first = tomorrow[0]
+        quando = first.start.strftime("%H:%M") if first.start else "sem hora"
+        parts.append(f"📅 Amanhã: {len(tomorrow)} {'compromisso' if len(tomorrow) == 1 else 'compromissos'}"
+                     f" — o primeiro: {quando} {first.emoji} {first.title}.")
+    return "\n\n".join(parts)
 
 
 def plan_notifications(db: Session, now: datetime, cfg: Settings) -> list[Notification]:
-    """Lista o que deveria ser enviado agora (já descontando quiet hours). Não olha o log de enviados."""
-    t, today = now.time().replace(second=0, microsecond=0), now.date()
+    """No máximo 3 avisos por dia (manhã, tarde, noite), cada um num horário fixo.
+    Passou da janela de tolerância? Não manda atrasado: o que passou, passou."""
+    t = now.time().replace(second=0, microsecond=0)
     if in_quiet_hours(t, cfg.quiet_start, cfg.quiet_end):
         return []
-    out: list[Notification] = []
-    # 1) lembretes de eventos próximos
-    for ev in service.events_of_day(db, today):
-        if ev.start is None or ev.done:
-            continue
-        mins = rules.minutes_until(today, ev.start, now)
-        if -5 <= mins <= cfg.reminder_minutes:
-            hora = ev.start.strftime("%H:%M")
-            quando = "agora" if mins <= 1 else f"em {int(round(mins))} min"
-            out.append(Notification(f"rem:{ev.id}:{today}:{hora}", f"⏰ {ev.emoji} {ev.title} {quando} ({hora})."))
-    # 2) resumo da manhã (uma vez por dia, até o meio-dia)
-    if cfg.briefing_time <= t < time(12, 0):
-        out.append(Notification(f"brief:{today}", briefing_text(db, today)))
-    # 3) prévia de amanhã (uma vez por dia, à noite, só se houver algo)
-    if cfg.evening_time <= t:
-        tomorrow = today + timedelta(days=1)
-        if service.events_of_day(db, tomorrow):
-            out.append(Notification(f"prev:{tomorrow}", "🌙 Amanhã:\n" + format_day_text(db, tomorrow)))
+    today, out = now.date(), []
+    for period, at in (("manha", cfg.notify_morning), ("tarde", cfg.notify_afternoon), ("noite", cfg.notify_evening)):
+        late = (now - datetime.combine(today, at, tzinfo=now.tzinfo)).total_seconds() / 60
+        if 0 <= late <= cfg.notify_grace_min:
+            text = notice_text(db, today, period)
+            if text:
+                out.append(Notification(f"notice:{today}:{period}", text))
     return out
 
 

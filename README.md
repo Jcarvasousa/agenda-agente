@@ -6,8 +6,9 @@ App de organização pessoal (PWA para celular) com um **agente de IA** dentro: 
 ## O que o agente faz
 - **Agenda por conversa** (app ou Telegram): adicionar, listar, alterar, apagar, concluir e achar horários livres, usando *tool calling*.
 - **Cada evento é de um dia específico**: pedir "dança dia 19" faz o evento aparecer ao abrir o dia 19 (Manhã/Tarde/Noite por dia).
-- **Proativo**: lembrete antes do compromisso, resumo da manhã (com aviso de conflito e sugestão de horário), prévia de amanhã à noite.
-- **Com limites**: sem spam (cada aviso sai uma vez), horário de silêncio (padrão 00:00–06:00), `/pausar` e `/retomar`.
+- **Proativo, sem spam**: só **3 avisos por dia**, em horários fixos — manhã (06:20), tarde (13:00) e noite (18:00). Cada um lista as tarefas *daquele período* ainda não concluídas, avisa conflito de horário com sugestão, e o das 18:00 já adianta o que tem amanhã.
+- **Tarefa passada é tarefa passada**: passar do horário não conclui nada (você confirma), e tarefas de dias anteriores nunca voltam em aviso. Aviso que perderia o horário (ex.: servidor fora do ar) não é enviado atrasado. Período sem nada pendente não gera mensagem.
+- **Limites**: cada aviso sai uma única vez, silêncio de 00:00 às 06:00, `/pausar` e `/retomar`.
 - **Código decide, modelo sugere**: data de hoje e fuso entram em todo pedido; o código valida datas, recusa passado e **não cria evento em conflito** sem confirmação.
 
 ## Rodar local (modo demo, sem chave)
@@ -24,7 +25,7 @@ Sem `LLM_API_KEY` o app usa um modelo simulado (entende pedidos simples em portu
 | `DATABASE_URL` | Postgres no Railway (cai para SQLite local se vazio) |
 | `LLM_PROVIDER` / `LLM_API_KEY` / `LLM_MODEL` / `LLM_BASE_URL` | `fake`, `openai` (qualquer API compatível) ou `anthropic` |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_OWNER_ID` | bot do Telegram (defina o owner para só você usar) |
-| `BRIEFING_TIME`, `REMINDER_MINUTES`, `EVENING_TIME`, `QUIET_START`, `QUIET_END` | quando avisar |
+| `NOTIFY_MORNING`, `NOTIFY_AFTERNOON`, `NOTIFY_EVENING`, `NOTIFY_GRACE_MIN`, `QUIET_START`, `QUIET_END` | horários dos 3 avisos (padrão 06:20, 13:00, 18:00), tolerância de atraso em minutos e silêncio |
 | `APP_TOKEN` | senha simples para a API/app |
 
 ## Deploy (Railway)
@@ -36,7 +37,7 @@ Sem `LLM_API_KEY` o app usa um modelo simulado (entende pedidos simples em portu
 ```bash
 PYTHONPATH=. python -m pytest -q
 ```
-27 testes: regras do dia, API, agente (com modelo simulado e APIs mockadas) e proatividade/Telegram.
+30 testes: regras do dia, API, agente (com modelo simulado e APIs mockadas) e proatividade/Telegram.
 
 ## Estrutura
 `app/rules.py` regras puras · `app/service.py` agenda · `app/agent/` ferramentas, laço, adaptadores de LLM, modo demo ·

@@ -27,66 +27,99 @@ def test_quiet_hours_cross_midnight():
     assert not in_quiet_hours(time(15, 0), time(22, 0), time(7, 0))
 
 
-def test_reminder_window_and_keys(client):
+def seed_day(db):
+    add(db, "Corrida", 12, time(7, 0))
+    add(db, "Conta de luz", 12, None, period_hint="qualquer")
+    add(db, "Almoço", 12, time(12, 30))
+    add(db, "Culto", 12, time(19, 30))
+
+
+def test_only_three_fixed_notices_per_day(client):
     with client.app_ref.state.session_factory() as db:
-        add(db, "Dança", 12, time(19, 0))
-        add(db, "Longe", 12, time(21, 0))
-        add(db, "Feito", 12, time(18, 55), force=True)
-        service.toggle_done(db, 3, True)
-        got = plan_notifications(db, at(18, 45), CFG)
-        keys = [n.key for n in got]
-        assert keys == ["rem:1:2026-12-12:19:00"]            # só o próximo; o distante e o concluído ficam de fora
-        assert "em 15 min" in got[0].text
+        seed_day(db)
+        add(db, "Estudar", 12, time(10, 0))
+        m = plan_notifications(db, at(6, 20), CFG)
+        assert [n.key for n in m] == ["notice:2026-12-12:manha"]
+        assert "Corrida" in m[0].text and "Conta de luz" in m[0].text and "Almoço" not in m[0].text
+        assert "Mais tarde: 1 à tarde e 1 à noite." in m[0].text
+        assert plan_notifications(db, at(9, 30), CFG) == []      # nada de lembrete "30 min antes"
+        assert plan_notifications(db, at(10, 0), CFG) == []
+        t = plan_notifications(db, at(13, 0), CFG)
+        assert [n.key for n in t] == ["notice:2026-12-12:tarde"] and "Almoço" in t[0].text and "Corrida" not in t[0].text
+        n = plan_notifications(db, at(18, 0), CFG)
+        assert [x.key for x in n] == ["notice:2026-12-12:noite"] and "Culto" in n[0].text
 
 
-def test_no_notifications_in_quiet_hours(client):
+def test_notice_not_sent_late(client):
     with client.app_ref.state.session_factory() as db:
-        add(db, "Cedo", 13, time(5, 45))
-        assert plan_notifications(db, at(5, 30, day=13), CFG) == []   # silêncio das 00:00 às 06:00
-        add(db, "Banho", 13, time(6, 40), force=True)
-        assert [n.key for n in plan_notifications(db, at(6, 20, day=13), CFG)][:1] == ["rem:2:2026-12-13:06:40"]
+        seed_day(db)
+        assert plan_notifications(db, at(7, 15), CFG)            # dentro da tolerância (60 min)
+        assert plan_notifications(db, at(7, 30), CFG) == []      # servidor voltou tarde: não manda aviso velho
+        assert plan_notifications(db, at(6, 10), CFG) == []      # antes do horário
 
 
-def test_briefing_only_after_time_and_mentions_conflict(client):
+def test_past_tasks_never_come_back_and_time_does_not_complete_them(client):
+    with client.app_ref.state.session_factory() as db:
+        add(db, "Ontem não fiz", 11, time(10, 0))
+        r = add(db, "Corrida", 12, time(7, 0))
+        add(db, "Estudar", 12, time(8, 0))
+        service.toggle_done(db, r["event"]["id"], True)
+        got = plan_notifications(db, at(6, 20), CFG)
+        assert "Estudar" in got[0].text
+        assert "Corrida" not in got[0].text                      # concluída não é avisada
+        assert "Ontem" not in got[0].text                        # tarefa passada é tarefa passada
+        for h in (13, 18):
+            assert all("Ontem" not in n.text for n in plan_notifications(db, at(h, 0), CFG))
+        from datetime import date
+        assert service.events_of_day(db, date(2026, 12, 11))[0].done is False   # passar do horário não conclui
+
+
+def test_empty_periods_send_nothing(client):
+    with client.app_ref.state.session_factory() as db:
+        add(db, "Culto", 12, time(19, 30))
+        assert plan_notifications(db, at(6, 20), CFG) == []
+        assert plan_notifications(db, at(13, 0), CFG) == []
+        assert len(plan_notifications(db, at(18, 0), CFG)) == 1
+
+
+def test_evening_notice_previews_tomorrow_in_the_same_message(client):
+    with client.app_ref.state.session_factory() as db:
+        assert plan_notifications(db, at(18, 0), CFG) == []      # sem noite e sem amanhã: silêncio
+        add(db, "Mercado", 13, time(10, 0))
+        got = plan_notifications(db, at(18, 0), CFG)
+        assert len(got) == 1 and "Amanhã" in got[0].text and "Mercado" in got[0].text
+
+
+def test_conflict_warning_inside_notice(client):
     with client.app_ref.state.session_factory() as db:
         add(db, "Reunião", 14, time(9, 0), end=time(10, 0))
         add(db, "Dentista", 14, time(9, 30), force=True)
-        assert [n.key for n in plan_notifications(db, at(7, 0, day=14), CFG)] == []   # antes das 07:30
-        got = plan_notifications(db, at(7, 40, day=14), CFG)
-        assert got[0].key == "brief:2026-12-14"
+        got = plan_notifications(db, at(6, 20, day=14), CFG)
         assert "se sobrepõem" in got[0].text and "Sugestão" in got[0].text
-
-
-def test_evening_preview_only_if_tomorrow_has_events(client):
-    with client.app_ref.state.session_factory() as db:
-        assert plan_notifications(db, at(20, 30), CFG) == []
-        add(db, "Mercado", 13, time(10, 0))
-        got = plan_notifications(db, at(20, 30), CFG)
-        assert [n.key for n in got] == ["prev:2026-12-13"]
 
 
 def test_tick_sends_once_respects_pause_and_retries_on_failure(client):
     f = client.app_ref.state.session_factory
     with f() as db:
-        add(db, "Dança", 12, time(19, 0))
+        add(db, "Almoço", 12, time(12, 30))
     sent = []
-    assert tick(f, CFG, at(18, 45), lambda c, t: sent.append((c, t))) == 1
-    assert tick(f, CFG, at(18, 46), lambda c, t: sent.append((c, t))) == 0   # não repete
+    assert tick(f, CFG, at(13, 0), lambda c, t: sent.append((c, t))) == 1
+    assert tick(f, CFG, at(13, 1), lambda c, t: sent.append((c, t))) == 0   # não repete
     assert sent[0][0] == "42"
     with f() as db:
         service.set_setting(db, "paused", "1")
-        add(db, "Outro", 12, time(19, 10), force=True)
-    assert tick(f, CFG, at(18, 50), lambda c, t: sent.append((c, t))) == 0   # pausado
+        add(db, "Culto", 12, time(19, 30))
+    assert tick(f, CFG, at(18, 5), lambda c, t: sent.append((c, t))) == 0    # pausado
 
     with f() as db:
         service.set_setting(db, "paused", "0")
 
     def boom(c, t):
         raise RuntimeError("rede")
-    assert tick(f, CFG, at(18, 55), boom) == 0
+    assert tick(f, CFG, at(18, 10), boom) == 0
     with f() as db:
-        assert db.get(NotificationLog, "rem:2:2026-12-12:19:10") is None      # falhou: não fica marcado como enviado
-    assert tick(f, CFG, at(18, 56), lambda c, t: sent.append((c, t))) == 1
+        assert db.get(NotificationLog, "notice:2026-12-12:noite") is None     # falhou: não fica marcado como enviado
+    assert tick(f, CFG, at(18, 11), lambda c, t: sent.append((c, t))) == 1
 
 
 def test_telegram_schedules_via_agent_and_shows_up_on_that_day(client):
@@ -115,3 +148,10 @@ def test_first_start_claims_bot_when_no_owner_configured(client):
     handle_update(app, {"update_id": 1, "message": {"text": "/start", "chat": {"id": 7}}}, lambda c, t: out.append(t))
     handle_update(app, {"update_id": 2, "message": {"text": "/start", "chat": {"id": 8}}}, lambda c, t: out.append(t))
     assert "agente de agenda" in out[0] and out[1] == "Este bot é privado."
+
+
+def test_quiet_hours_block_notices(client):
+    cfg = Settings(database_url="sqlite://", notify_morning=time(3, 0))   # horário dentro do silêncio 00–06
+    with client.app_ref.state.session_factory() as db:
+        add(db, "Cedo", 13, time(5, 0))
+        assert plan_notifications(db, at(3, 0, day=13), cfg) == []
