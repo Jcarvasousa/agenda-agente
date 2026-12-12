@@ -26,8 +26,8 @@ class Settings:
     briefing_time: time = field(default_factory=lambda: time(7, 30))
     reminder_minutes: int = 30
     evening_time: time = field(default_factory=lambda: time(20, 0))
-    quiet_start: time = field(default_factory=lambda: time(22, 0))
-    quiet_end: time = field(default_factory=lambda: time(7, 0))
+    quiet_start: time = field(default_factory=lambda: time(0, 0))
+    quiet_end: time = field(default_factory=lambda: time(6, 0))
     app_token: str = ""
 
     @property
@@ -54,7 +54,7 @@ def load_settings() -> Settings:
         briefing_time=_time(os.getenv("BRIEFING_TIME", ""), "07:30"),
         reminder_minutes=int(os.getenv("REMINDER_MINUTES", "30")),
         evening_time=_time(os.getenv("EVENING_TIME", ""), "20:00"),
-        quiet_start=_time(os.getenv("QUIET_START", ""), "22:00"),
-        quiet_end=_time(os.getenv("QUIET_END", ""), "07:00"),
+        quiet_start=_time(os.getenv("QUIET_START", ""), "00:00"),
+        quiet_end=_time(os.getenv("QUIET_END", ""), "06:00"),
         app_token=os.getenv("APP_TOKEN", ""),
     )

@@ -41,8 +41,10 @@ def test_reminder_window_and_keys(client):
 
 def test_no_notifications_in_quiet_hours(client):
     with client.app_ref.state.session_factory() as db:
-        add(db, "Cedo", 13, time(6, 45))
-        assert plan_notifications(db, at(6, 30, day=13), CFG) == []   # silêncio até 07:00
+        add(db, "Cedo", 13, time(5, 45))
+        assert plan_notifications(db, at(5, 30, day=13), CFG) == []   # silêncio das 00:00 às 06:00
+        add(db, "Banho", 13, time(6, 40), force=True)
+        assert [n.key for n in plan_notifications(db, at(6, 20, day=13), CFG)][:1] == ["rem:2:2026-12-13:06:40"]
 
 
 def test_briefing_only_after_time_and_mentions_conflict(client):
