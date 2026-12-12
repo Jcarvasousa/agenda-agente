@@ -143,3 +143,9 @@ def test_missing_key_falls_back_to_demo_and_gemini_has_default_model(client):
     llm = make_llm(Settings(llm_provider="gemini", llm_api_key="k"))
     assert llm.model == "gemini-flash-latest"
     assert client.get("/api/config").json()["demo"] is True
+
+
+def test_plain_remove_markdown():
+    from app.agent.loop import plain
+    assert plain("Pronto! Adicionei **Dança** para amanhã.") == "Pronto! Adicionei Dança para amanhã."
+    assert plain("* um\n* dois") == "• um\n• dois"

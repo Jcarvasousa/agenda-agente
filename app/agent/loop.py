@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from datetime import datetime
 
@@ -43,6 +44,15 @@ def trim_history(history: list[dict]) -> None:
     del history[:cut]
 
 
+def plain(text: str) -> str:
+    """Tira markdown que o Telegram/app mostrariam cru (negrito, títulos, bullets com *)."""
+    text = re.sub(r"\*\*(.+?)\*\*", r"\1", text, flags=re.S)
+    text = re.sub(r"__(.+?)__", r"\1", text, flags=re.S)
+    text = re.sub(r"^\s*#{1,6}\s*", "", text, flags=re.M)
+    text = re.sub(r"^(\s*)[*-] ", r"\1• ", text, flags=re.M)
+    return text.strip()
+
+
 def run_agent(db: Session, llm, history: list[dict], user_text: str, now: datetime, tz_name: str,
               source: str = "agente") -> tuple[str, list[dict]]:
     """Executa um turno. Retorna (resposta, ações executadas)."""
@@ -56,7 +66,7 @@ def run_agent(db: Session, llm, history: list[dict], user_text: str, now: dateti
             history.pop() if history and history[-1]["role"] == "user" else None
             return f"Não consegui falar com o modelo agora ({e}). Tenta de novo em instantes.", actions
         if not reply.tool_calls:
-            text = reply.text.strip() or "Feito."
+            text = plain(reply.text) or "Feito."
             history.append({"role": "assistant", "content": text})
             trim_history(history)
             return text, actions
