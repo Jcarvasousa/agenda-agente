@@ -1,0 +1,59 @@
+"""E-mail -> proposta -> aprovação no Telegram. Nada é criado sem o 'sim'."""
+import json
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from app import mailbox, service
+from app.agent.llm import LLMReply
+from app.config import Settings
+from app.models import MailItem
+
+NOW = datetime(2026, 12, 12, 21, 0, tzinfo=ZoneInfo("America/Sao_Paulo"))
+CFG = Settings(database_url="sqlite://", gmail_user="a@gmail.com", gmail_app_password="x")
+
+
+class L:
+    def __init__(self, text): self.text = text; self.calls = 0
+    def complete(self, system, messages, tools):
+        self.calls += 1
+        return LLMReply(text=self.text)
+
+
+def mails(*items):
+    return lambda u, p: [dict(id=i, subject=s, **{"from": "rh@x.com"}, text=t) for i, s, t in items]
+
+
+def test_parse_proposal_valida_e_descarta():
+    t = date(2026, 12, 12)
+    ok = mailbox.parse_proposal('ok {"title":"Entrevista Blip","day":"2026-12-17","start":"14:00","end":null,"emoji":"💼"}', t)
+    assert ok["day"] == "2026-12-17" and ok["start"] == "14:00" and ok["end"] is None
+    assert mailbox.parse_proposal('{"none": true}', t) is None
+    assert mailbox.parse_proposal('{"title":"x","day":"2026-12-01"}', t) is None      # passado
+    assert mailbox.parse_proposal("lixo", t) is None
+    assert mailbox.parse_proposal('{"title":"x","day":"2026-12-20","start":"10:00","end":"09:00"}', t)["end"] is None
+
+
+def test_scan_so_propoe_e_so_cria_depois_do_sim(db):
+    llm = L('{"title":"Entrevista Blip","day":"2026-12-17","start":"14:00","end":null,"emoji":"💼"}')
+    fetch = mails(("<1>", "Convite para entrevista", "Quinta 17/12 às 14h"), ("<2>", "Promoção imperdível", "compre já"))
+    assert mailbox.scan(db, llm, CFG, NOW, fetch=fetch) == 1
+    assert llm.calls == 1                                   # e-mail sem palavra-chave nem chega ao modelo
+    assert service.events_of_day(db, date(2026, 12, 17)) == []   # nada criado ainda
+    sent = []
+    assert mailbox.dispatch_next(db, lambda c, t: sent.append(t), 1) is True
+    assert "Entrevista Blip" in sent[0] and "17/12" in sent[0]
+    assert mailbox.dispatch_next(db, lambda c, t: sent.append(t), 1) is False   # uma por vez
+    assert mailbox.answer(db, "talvez", NOW) is None        # só sim/não resolve
+    assert "Pronto" in mailbox.answer(db, "Sim", NOW)
+    evs = service.events_of_day(db, date(2026, 12, 17))
+    assert [(e.title, e.source) for e in evs] == [("Entrevista Blip", "email")]
+    assert mailbox.scan(db, llm, CFG, NOW, fetch=fetch) == 0     # e-mail já visto não volta
+
+
+def test_nao_ignora_e_sem_credencial_nao_faz_nada(db):
+    llm = L('{"title":"Prazo","day":"2026-12-20","start":null,"end":null,"emoji":"⏰"}')
+    mailbox.scan(db, llm, CFG, NOW, fetch=mails(("<9>", "Prazo do teste", "até dia 20/12")))
+    mailbox.dispatch_next(db, lambda c, t: None, 1)
+    assert mailbox.answer(db, "não", NOW).startswith("Ok")
+    assert service.events_of_day(db, date(2026, 12, 20)) == []
+    assert mailbox.scan(db, llm, Settings(database_url="sqlite://"), NOW, fetch=mails(("<8>", "x", "y"))) == 0

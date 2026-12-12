@@ -33,6 +33,9 @@ class Settings:
     quiet_start: time = field(default_factory=lambda: time(0, 0))
     quiet_end: time = field(default_factory=lambda: time(6, 0))
     app_token: str = ""
+    gmail_user: str = ""
+    gmail_app_password: str = ""
+    mail_poll_min: int = 30
 
     @property
     def tz(self) -> ZoneInfo:
@@ -65,4 +68,7 @@ def load_settings() -> Settings:
         quiet_start=_time(os.getenv("QUIET_START", ""), "00:00"),
         quiet_end=_time(os.getenv("QUIET_END", ""), "06:00"),
         app_token=os.getenv("APP_TOKEN", ""),
+        gmail_user=os.getenv("GMAIL_USER", "").strip(),
+        gmail_app_password=os.getenv("GMAIL_APP_PASSWORD", "").replace(" ", ""),
+        mail_poll_min=int(os.getenv("MAIL_POLL_MIN", "30")),
     )

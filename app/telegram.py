@@ -7,7 +7,7 @@ from datetime import timedelta
 
 import httpx
 
-from . import service
+from . import mailbox, service
 from .agent.loop import run_agent
 from .agent.ptdates import fold
 from .notifier import format_day_text
@@ -82,6 +82,9 @@ def handle_update(app, update: dict, send) -> None:
             send(chat_id, "Avisos de volta! ✅")
         elif cmd:
             send(chat_id, "Não conheço esse comando. " + HELP)
+        elif (resp := mailbox.answer(db, text, now)) is not None:   # sim/não a uma proposta vinda do e-mail
+            send(chat_id, resp)
+            mailbox.dispatch_next(db, send, chat_id)
         else:
             t0 = _time.monotonic()
             send(chat_id, ack_for(text))  # resposta imediata; o resultado vem em seguida

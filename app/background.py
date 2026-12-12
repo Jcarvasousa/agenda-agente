@@ -27,6 +27,26 @@ def start_background(app):
             print("scheduler: erro no tick:", repr(e), flush=True)
 
     sched.add_job(job, "interval", seconds=60, max_instances=1, coalesce=True, id="tick")
+
+    if cfg.gmail_user and cfg.gmail_app_password:
+        from . import mailbox, service
+
+        def mail_job():
+            try:
+                with app.state.session_factory() as db:
+                    chat = service.get_setting(db, "telegram_chat") or cfg.telegram_owner_id
+                    if not chat or service.get_setting(db, "paused") == "1":
+                        return
+                    n = mailbox.scan(db, app.state.llm, cfg, app.state.clock())
+                    mailbox.dispatch_next(db, client.send_message, chat)
+                    if n:
+                        print(f"mail: {n} proposta(s) nova(s)", flush=True)
+            except Exception as e:
+                print("mail: erro:", type(e).__name__, str(e)[:120].replace(cfg.gmail_app_password, "<senha>"), flush=True)
+
+        sched.add_job(mail_job, "interval", minutes=max(5, cfg.mail_poll_min), max_instances=1, coalesce=True,
+                      id="mail")
+        print("E-mail ligado (Gmail, somente leitura).", flush=True)
     sched.start()
 
     def shutdown():

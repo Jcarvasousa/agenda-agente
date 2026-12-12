@@ -16,3 +16,14 @@ def client():
     with TestClient(app) as c:
         c.app_ref = app
         yield c
+
+
+@pytest.fixture
+def db():
+    from sqlalchemy.pool import StaticPool
+    from sqlalchemy import create_engine
+    from app.db import Base, make_session_factory
+    eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(eng)
+    with make_session_factory(eng)() as s:
+        yield s

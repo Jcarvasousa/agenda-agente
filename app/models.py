@@ -22,7 +22,7 @@ class Event(Base):
     # só vale quando não há horário: manha | tarde | noite | qualquer
     period_hint: Mapped[str | None] = mapped_column(String(10), nullable=True)
     done: Mapped[bool] = mapped_column(Boolean, default=False)
-    source: Mapped[str] = mapped_column(String(12), default="user")  # user | agente | telegram
+    source: Mapped[str] = mapped_column(String(12), default="user")  # user | agente | telegram | email
     notes: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
@@ -66,3 +66,15 @@ class RoutineCheck(Base):
 
     routine_id: Mapped[int] = mapped_column(Integer, ForeignKey("routines.id", ondelete="CASCADE"), primary_key=True)
     day: Mapped[date] = mapped_column(Date, primary_key=True)
+
+
+class MailItem(Base):
+    """E-mail já visto. status: ignored | pending (proposta a enviar) | asked (aguardando sim/não) | accepted | rejected."""
+
+    __tablename__ = "mail_items"
+
+    message_id: Mapped[str] = mapped_column(String(300), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(200), default="")
+    status: Mapped[str] = mapped_column(String(10), default="ignored")
+    proposal: Mapped[str] = mapped_column(Text, default="")     # JSON: title, day, start, end, emoji
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

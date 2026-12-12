@@ -105,6 +105,7 @@ function card(e) {
   const routine = e.kind === "routine";
   if (routine) t.append(el("span", "src", e.every_day ? "↻ todo dia" : "↻ rotina"));
   if (e.source === "agente") t.append(el("span", "src", "✦ agente"));
+  if (e.source === "email") t.append(el("span", "src", "✉ e-mail"));
   if (e.source === "telegram") t.append(el("span", "src", "✈ telegram"));
   info.append(t, el("div", "when", e.start ? fmtRange(e) : routine ? "Sem horário" : fmtRange(e)));
   const ed = el("button", "edit", "✎"); ed.type = "button"; ed.setAttribute("aria-label", "Editar");
