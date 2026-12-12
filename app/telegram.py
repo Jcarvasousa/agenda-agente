@@ -54,7 +54,7 @@ def handle_update(app, update: dict, send) -> None:
             return
         cmd = text.split()[0].split("@")[0].lower() if text.startswith("/") else ""
         if cmd == "/start":
-            send(chat_id, "Oi! Sou seu agente de agenda. 📅\n" + HELP)
+            send(chat_id, "Oi! Sou seu agente pessoal. O que deseja hoje? 📅")
         elif cmd == "/ajuda":
             send(chat_id, HELP)
         elif cmd == "/hoje":
@@ -70,6 +70,8 @@ def handle_update(app, update: dict, send) -> None:
         elif cmd:
             send(chat_id, "Não conheço esse comando. " + HELP)
         else:
+            send(chat_id, "Um segundo… ⏳")  # aviso imediato; a resposta real vem logo depois
+            t0 = _time.monotonic()
             try:
                 with st.sessions.lock("telegram"):
                     reply, _ = run_agent(db, st.llm, st.sessions.history("telegram"), text, now,
@@ -77,6 +79,7 @@ def handle_update(app, update: dict, send) -> None:
             except Exception as e:  # nunca deixa o usuário sem resposta
                 print("telegram: erro no agente:", repr(e), flush=True)
                 reply = f"Deu um erro aqui ({type(e).__name__}). Tenta de novo em instantes."
+            print(f"telegram: agente respondeu em {_time.monotonic() - t0:.1f}s", flush=True)
             send(chat_id, reply)
 
 

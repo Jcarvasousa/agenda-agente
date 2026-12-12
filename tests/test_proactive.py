@@ -147,7 +147,7 @@ def test_first_start_claims_bot_when_no_owner_configured(client):
     out = []
     handle_update(app, {"update_id": 1, "message": {"text": "/start", "chat": {"id": 7}}}, lambda c, t: out.append(t))
     handle_update(app, {"update_id": 2, "message": {"text": "/start", "chat": {"id": 8}}}, lambda c, t: out.append(t))
-    assert "agente de agenda" in out[0] and out[1] == "Este bot é privado."
+    assert "agente pessoal" in out[0] and out[1] == "Este bot é privado."
 
 
 def test_quiet_hours_block_notices(client):
