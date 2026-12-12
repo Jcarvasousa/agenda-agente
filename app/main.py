@@ -19,7 +19,7 @@ STATIC = Path(__file__).resolve().parent.parent / "static"
 
 def create_app(settings: Settings | None = None, llm=None, clock=None, background: bool | None = None) -> FastAPI:
     settings = settings or load_settings()
-    engine = make_engine(settings.database_url)
+    engine = make_engine(settings.database_url, settings.db_schema)
     factory = make_session_factory(engine)
 
     @asynccontextmanager

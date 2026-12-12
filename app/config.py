@@ -16,6 +16,7 @@ def _time(value: str, default: str) -> time:
 @dataclass(frozen=True)
 class Settings:
     database_url: str = "sqlite:///./agenda.db"
+    db_schema: str = ""
     tz_name: str = "America/Sao_Paulo"
     llm_provider: str = "fake"
     llm_api_key: str = ""
@@ -46,6 +47,7 @@ def load_settings() -> Settings:
         url = "postgresql+psycopg://" + url[len("postgresql://"):]
     return Settings(
         database_url=url,
+        db_schema=os.getenv("DB_SCHEMA", "").strip(),
         tz_name=os.getenv("TZ", "America/Sao_Paulo"),
         llm_provider=os.getenv("LLM_PROVIDER", "fake").lower(),
         llm_api_key=os.getenv("LLM_API_KEY", ""),

@@ -35,8 +35,9 @@ def health():
 @router.get("/config")
 def config(request: Request):
     s = request.app.state.settings
+    from .agent.fake import FakeLLM
     return {"today": _now(request).date().isoformat(), "tz": s.tz_name, "llm": s.llm_provider,
-            "demo": s.llm_provider in ("", "fake"), "telegram": bool(s.telegram_token),
+            "demo": isinstance(request.app.state.llm, FakeLLM), "telegram": bool(s.telegram_token),
             "needs_token": bool(s.app_token)}
 
 

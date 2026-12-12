@@ -133,3 +133,13 @@ def test_gemini_provider_echoes_extra_content_and_reasoning(client):
     url, body = seen[1]
     assert url.endswith("/chat/completions") and body["reasoning_effort"] == "low"
     assert body["messages"][2]["tool_calls"][0]["extra_content"] == {"google": {"thought_signature": "SIG"}}
+
+
+def test_missing_key_falls_back_to_demo_and_gemini_has_default_model(client):
+    from app.agent.fake import FakeLLM
+    from app.agent.llm import make_llm
+    from app.config import Settings
+    assert isinstance(make_llm(Settings(llm_provider="gemini")), FakeLLM)        # sem chave: não derruba o deploy
+    llm = make_llm(Settings(llm_provider="gemini", llm_api_key="k"))
+    assert llm.model == "gemini-flash-latest"
+    assert client.get("/api/config").json()["demo"] is True

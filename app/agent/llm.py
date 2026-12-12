@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 import httpx
 
@@ -126,8 +126,13 @@ def make_llm(settings):
     if provider in ("", "fake"):
         from .fake import FakeLLM
         return FakeLLM()
+    if provider == "gemini" and not settings.llm_model:
+        settings = replace(settings, llm_model="gemini-flash-latest")   # alias oficial "último Flash"
     if not settings.llm_api_key or not settings.llm_model:
-        raise LLMError("defina LLM_API_KEY e LLM_MODEL (ou use LLM_PROVIDER=fake)")
+        # sem chave o app continua de pé em modo demo, em vez de cair no deploy
+        print(f"LLM_PROVIDER={provider} sem LLM_API_KEY/LLM_MODEL: usando o modo demo (modelo simulado).")
+        from .fake import FakeLLM
+        return FakeLLM()
     if provider == "anthropic":
         return AnthropicLLM(settings.llm_api_key, settings.llm_model, settings.llm_base_url)
     if provider == "gemini":
