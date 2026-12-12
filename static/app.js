@@ -53,24 +53,6 @@ function drawDay(day) {
   const d = parse(S.sel);
   const label = cap(d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }));
   $("#dayTitle").textContent = (S.sel === S.today ? "Hoje, " : "") + (S.sel === S.today ? label.toLowerCase() : label);
-  const { total, done } = day.summary;
-  let text;
-  if (!total) text = "Dia livre por enquanto. Me diga o que colocar aqui.";
-  else {
-    text = `${total} ${total === 1 ? "compromisso" : "compromissos"}${done ? ` · ${done} concluído${done > 1 ? "s" : ""}` : ""}.`;
-    if (S.sel === S.today) {
-      const now = `${pad(new Date().getHours())}:${pad(new Date().getMinutes())}`;
-      const next = day.periods.flatMap((p) => p.events).find((e) => !e.done && e.start && e.start >= now);
-      if (next) text += ` Próximo: ${next.emoji} ${next.title} às ${next.start}.`;
-    }
-  }
-  $("#agentText").textContent = text;
-  $("#progressBar").style.width = total ? `${Math.round((done / total) * 100)}%` : "0%";
-  const ref = S.sel === S.today ? "hoje" : `dia ${d.getDate()}`;
-  const chips = $("#chips"); chips.replaceChildren();
-  for (const [t, f] of [[`O que tenho ${ref}?`, () => ask(`O que tenho ${ref}?`)], [`Quando estou livre ${ref}?`, () => ask(`Quando estou livre ${ref}?`)], ["＋ Neste dia", () => openForm()]]) {
-    const c = el("button", "chip", t); c.type = "button"; c.onclick = f; chips.append(c);
-  }
   const box = $("#periods"); box.replaceChildren();
   for (const p of day.periods) {
     const sec = el("section", "period");

@@ -33,13 +33,7 @@ button{border:0;background:none;cursor:pointer}
 
 /* título e cartão do agente */
 h1{font-family:var(--display);font-weight:600;font-size:1.9rem;line-height:1.15;margin:16px 0 14px;text-wrap:balance}
-.agent-card{background:var(--paper);border:1px solid var(--line);border-radius:22px;padding:14px 16px;margin-bottom:6px}
 .agent-line{display:flex;gap:8px;font-weight:600;line-height:1.35}
-.progress{height:7px;background:var(--line);border-radius:9px;margin:11px 0 2px;overflow:hidden}
-.progress i{display:block;height:100%;width:0;background:var(--coral);border-radius:9px;transition:width .4s}
-.chips{display:flex;gap:8px;overflow-x:auto;margin:10px -4px 0;padding:2px 4px;scrollbar-width:none}
-.chips::-webkit-scrollbar{display:none}
-.chip{flex:none;font-size:.82rem;font-weight:700;padding:7px 12px;border-radius:99px;background:var(--coral-soft);color:#9b4527}
 
 /* períodos e cartões */
 .period h2{display:flex;align-items:center;gap:8px;font-family:var(--display);font-weight:600;font-size:1.2rem;margin:22px 2px 10px}
