@@ -59,9 +59,9 @@ def _line(e) -> str:
     return f"  • {hora} {e.emoji} {e.title}"
 
 
-HEAD = {"manha": "☀️ Bom dia! Sua manhã:", "tarde": "🌤️ Sua tarde:", "noite": "🌙 Sua noite:"}
-LIVRE = {"manha": "☀️ Bom dia! Sua manhã está livre.", "tarde": "🌤️ Sua tarde está livre.", "noite": "🌙 Sua noite está livre."}
-FEITO = {"manha": "☀️ Bom dia! Nada pendente na manhã.", "tarde": "🌤️ Nada pendente na tarde: tudo feito! ✅", "noite": "🌙 Nada pendente na noite: tudo feito! ✅"}
+HEAD = {"manha": "🌅 Sua manhã:", "tarde": "🌤️ Sua tarde:", "noite": "🌙 Sua noite:"}
+LIVRE = {"manha": "🌅 Sua manhã está livre.", "tarde": "🌤️ Sua tarde está livre.", "noite": "🌙 Sua noite está livre."}
+FEITO = {"manha": "🌅 Nada pendente na manhã: tudo feito! ✅", "tarde": "🌤️ Nada pendente na tarde: tudo feito! ✅", "noite": "🌙 Nada pendente na noite: tudo feito! ✅"}
 
 
 def notice_text(db: Session, day: date, period: str) -> str | None:
@@ -92,18 +92,36 @@ def notice_text(db: Session, day: date, period: str) -> str | None:
             parts.append(FEITO[period])
         else:
             parts.append(LIVRE[period])
-    if period == "manha":
-        t = len(of("tarde")) + sum(1 for r in routine_pending if r.period == "tarde")
-        n = len(of("noite")) + sum(1 for r in routine_pending if r.period == "noite")
-        later = [f"{x} {w}" for x, w in ((t, "à tarde"), (n, "à noite")) if x]
-        if later:
-            parts.append("Mais tarde: " + " e ".join(later) + ".")
     if tomorrow:
         first = tomorrow[0]
         quando = first.start.strftime("%H:%M") if first.start else "sem hora"
         parts.append(f"📅 Amanhã: {len(tomorrow)} {'compromisso' if len(tomorrow) == 1 else 'compromissos'}"
                      f" — o primeiro: {quando} {first.emoji} {first.title}.")
     return "\n\n".join(parts)
+
+
+def day_notice_text(db: Session, day: date) -> str:
+    """Resumo das 06:00: tudo que ainda está pendente no dia, separado por período."""
+    evs = service.events_of_day(db, day)
+    pending = [e for e in evs if not e.done]
+    routines = [r for r, done in service.routines_of_day(db, day) if not done]
+    blocks = []
+    for p in ("manha", "tarde", "noite"):
+        mine = [e for e in pending if rules.period_of(e.start, e.period_hint) in (("manha", "qualquer") if p == "manha" else (p,))]
+        rmine = [r for r in routines if r.period == p]
+        if mine or rmine:
+            lines = [_line(e) for e in mine] + [f"  • {r.emoji} {r.title}" for r in rmine]
+            blocks.append(f"{rules.PERIOD_EMOJI[p]} {rules.PERIOD_LABEL[p]}\n" + "\n".join(lines))
+    if not blocks:
+        return "☀️ Bom dia! Seu dia está livre. 🎉"
+    text = "☀️ Bom dia! Seu dia:\n\n" + "\n\n".join(blocks)
+    pairs = _conflict_pairs(pending)
+    if pairs:
+        a, b = pairs[0]
+        slots = rules.free_slots(evs, min_minutes=60)
+        sug = f" Sugestão: {slots[0][0].strftime('%H:%M')}–{slots[0][1].strftime('%H:%M')} está livre." if slots else ""
+        text += f"\n\n⚠️ {a.title} e {b.title} se sobrepõem.{sug} Quer que eu remarque? Responda aqui."
+    return text
 
 
 def _faltam(minutes: int) -> str:
@@ -119,7 +137,7 @@ def reminders_due(db: Session, now: datetime, cfg: Settings) -> list[Notificatio
     if cfg.remind_before_min <= 0:
         return []
     today, out = now.date(), []
-    notice_times = [datetime.combine(today, t, tzinfo=now.tzinfo) for t in (cfg.notify_morning, cfg.notify_afternoon, cfg.notify_evening)]
+    notice_times = [datetime.combine(today, t, tzinfo=now.tzinfo) for t in (cfg.notify_day, cfg.notify_morning, cfg.notify_afternoon, cfg.notify_evening)]
     for e in service.events_of_day(db, today):
         if not e.start or e.done:
             continue
@@ -140,16 +158,17 @@ def reminders_due(db: Session, now: datetime, cfg: Settings) -> list[Notificatio
 
 
 def plan_notifications(db: Session, now: datetime, cfg: Settings) -> list[Notification]:
-    """No máximo 3 avisos de período por dia (manhã, tarde, noite), cada um num horário fixo, mais o lembrete
+    """Avisos fixos do dia: 06:00 resumo do dia inteiro, 06:30 só a manhã, 13:00 só a tarde, 18:00 só a noite, cada um num horário fixo, mais o lembrete
     de cada compromisso com horário. Passou da janela de tolerância? Não manda atrasado."""
     t = now.time().replace(second=0, microsecond=0)
     if in_quiet_hours(t, cfg.quiet_start, cfg.quiet_end):
         return []
     today, out = now.date(), []
-    for period, at in (("manha", cfg.notify_morning), ("tarde", cfg.notify_afternoon), ("noite", cfg.notify_evening)):
+    for period, at in (("dia", cfg.notify_day), ("manha", cfg.notify_morning), ("tarde", cfg.notify_afternoon),
+                       ("noite", cfg.notify_evening)):
         late = (now - datetime.combine(today, at, tzinfo=now.tzinfo)).total_seconds() / 60
         if 0 <= late <= cfg.notify_grace_min:
-            text = notice_text(db, today, period)
+            text = day_notice_text(db, today) if period == "dia" else notice_text(db, today, period)
             if text:
                 out.append(Notification(f"notice:{today}:{period}", text))
     return out + reminders_due(db, now, cfg)

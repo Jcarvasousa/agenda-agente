@@ -76,8 +76,9 @@ def test_aviso_lista_rotina_pendente_so_de_hoje(client):
         text = notice_text(db, date(2026, 12, 12), "manha")
         assert "Arrumar a cama" in text and "Tomar banho" not in text
         # só rotina, sem nenhum evento: o aviso sai mesmo assim
-        n = plan_notifications(db, datetime(2026, 12, 12, 6, 20, tzinfo=TZ), CFG)
-        assert [x.key for x in n] == ["notice:2026-12-12:manha"]
+        n = plan_notifications(db, datetime(2026, 12, 12, 6, 30, tzinfo=TZ), CFG)
+        assert [x.key for x in n] == ["notice:2026-12-12:dia", "notice:2026-12-12:manha"]
+        assert "Arrumar a cama" in n[0].text and "Tomar banho" not in n[0].text
 
 
 def test_rotina_feita_avisa_que_nao_ha_pendencia(client):

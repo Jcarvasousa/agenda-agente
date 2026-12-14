@@ -84,3 +84,20 @@ def test_email_ignorado_por_regra_antiga_e_reavaliado_uma_vez(db):
     assert mailbox.scan(db, llm, CFG, NOW, fetch=fetch) == 1
     assert db.get(MailItem, "<old>").status == "pending"
     assert mailbox.scan(db, llm, CFG, NOW, fetch=fetch) == 0 and llm.calls == 1   # não reavalia de novo
+
+
+def test_scan_limita_chamadas_ao_modelo_e_para_se_ele_cair(db):
+    llm = L('{"none": true}')
+    many = mails(*[(f"<m{i}>", f"Prazo {i}", "até dia 20/12") for i in range(10)])
+    mailbox.scan(db, llm, CFG, NOW, fetch=many)
+    assert llm.calls == mailbox.MAX_LLM_PER_SCAN              # o resto espera a próxima rodada
+    mailbox.scan(db, llm, CFG, NOW, fetch=many)
+    assert llm.calls == 10                                    # e termina na rodada seguinte
+
+    class Down:
+        calls = 0
+        def complete(self, *a):
+            Down.calls += 1
+            raise RuntimeError("fora do ar")
+    mailbox.scan(db, Down(), CFG, NOW, fetch=mails(("<x1>", "Prazo A", "dia 20/12"), ("<x2>", "Prazo B", "dia 21/12")))
+    assert Down.calls == 1 and db.get(MailItem, "<x1>") is None   # parou no 1º erro e não gravou nada

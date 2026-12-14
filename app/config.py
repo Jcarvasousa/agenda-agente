@@ -26,7 +26,8 @@ class Settings:
     llm_fallback_model: str = ""
     telegram_token: str = ""
     telegram_owner_id: str = ""
-    notify_morning: time = field(default_factory=lambda: time(6, 20))
+    notify_day: time = field(default_factory=lambda: time(6, 0))        # resumo do dia inteiro
+    notify_morning: time = field(default_factory=lambda: time(6, 30))
     notify_afternoon: time = field(default_factory=lambda: time(13, 0))
     notify_evening: time = field(default_factory=lambda: time(18, 0))
     notify_grace_min: int = 60
@@ -63,7 +64,8 @@ def load_settings() -> Settings:
         llm_fallback_model=os.getenv("LLM_FALLBACK_MODEL", ""),
         telegram_token=os.getenv("TELEGRAM_BOT_TOKEN", ""),
         telegram_owner_id=os.getenv("TELEGRAM_OWNER_ID", ""),
-        notify_morning=_time(os.getenv("NOTIFY_MORNING", ""), "06:20"),
+        notify_day=_time(os.getenv("NOTIFY_DAY", ""), "06:00"),
+        notify_morning=_time(os.getenv("NOTIFY_MORNING", ""), "06:30"),
         notify_afternoon=_time(os.getenv("NOTIFY_AFTERNOON", ""), "13:00"),
         notify_evening=_time(os.getenv("NOTIFY_EVENING", ""), "18:00"),
         notify_grace_min=int(os.getenv("NOTIFY_GRACE_MIN", "60")),

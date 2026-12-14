@@ -34,14 +34,18 @@ def seed_day(db):
     add(db, "Culto", 12, time(19, 30))
 
 
-def test_only_three_fixed_notices_per_day(client):
+def test_fixed_notices_day_summary_then_period_only(client):
     with client.app_ref.state.session_factory() as db:
         seed_day(db)
         add(db, "Estudar", 12, time(10, 0))
-        m = plan_notifications(db, at(6, 20), CFG)
-        assert [n.key for n in m] == ["notice:2026-12-12:manha"]
+        d = plan_notifications(db, at(6, 0), CFG)
+        assert [n.key for n in d] == ["notice:2026-12-12:dia"]
+        for tt in ("Corrida", "Conta de luz", "Almoço", "Culto", "Estudar"):
+            assert tt in d[0].text                           # 06:00: o dia inteiro
+        m = [n for n in plan_notifications(db, at(6, 30), CFG) if n.key.endswith(":manha")]   # (o do dia segue na tolerância, mas já foi enviado)
+        assert len(m) == 1
         assert "Corrida" in m[0].text and "Conta de luz" in m[0].text and "Almoço" not in m[0].text
-        assert "Mais tarde: 1 à tarde e 1 à noite." in m[0].text
+        assert "Mais tarde" not in m[0].text
         assert plan_notifications(db, at(9, 30), CFG) == []      # nada de lembrete "30 min antes"
         assert plan_notifications(db, at(10, 0), CFG) == []
         t = plan_notifications(db, at(13, 0), CFG)
@@ -53,9 +57,9 @@ def test_only_three_fixed_notices_per_day(client):
 def test_notice_not_sent_late(client):
     with client.app_ref.state.session_factory() as db:
         seed_day(db)
-        assert plan_notifications(db, at(7, 15), CFG)            # dentro da tolerância (60 min)
-        assert plan_notifications(db, at(7, 30), CFG) == []      # servidor voltou tarde: não manda aviso velho
-        assert not [n for n in plan_notifications(db, at(6, 10), CFG) if n.key.startswith("notice")]   # antes do horário
+        assert plan_notifications(db, at(6, 45), CFG)            # dentro da tolerância (60 min)
+        assert plan_notifications(db, at(7, 45), CFG) == []      # servidor voltou tarde: não manda aviso velho
+        assert not [n for n in plan_notifications(db, at(5, 50), CFG) if n.key.startswith("notice")]   # antes do horário
 
 
 def test_past_tasks_never_come_back_and_time_does_not_complete_them(client):
@@ -77,11 +81,19 @@ def test_past_tasks_never_come_back_and_time_does_not_complete_them(client):
 def test_empty_periods_still_notify_as_free(client):
     with client.app_ref.state.session_factory() as db:
         add(db, "Culto", 12, time(19, 30))
-        m = plan_notifications(db, at(6, 20), CFG)
-        assert len(m) == 1 and "manhã está livre" in m[0].text and "Mais tarde: 1 à noite." in m[0].text
+        d = plan_notifications(db, at(6, 0), CFG)
+        assert len(d) == 1 and "Culto" in d[0].text and "Noite" in d[0].text and "Manhã" not in d[0].text
+        m = [n for n in plan_notifications(db, at(6, 30), CFG) if n.key.endswith(":manha")]
+        assert len(m) == 1 and "manhã está livre" in m[0].text and "Mais tarde" not in m[0].text
         t = plan_notifications(db, at(13, 0), CFG)
         assert len(t) == 1 and "tarde está livre" in t[0].text
         assert "Culto" in plan_notifications(db, at(18, 0), CFG)[0].text
+
+
+def test_day_summary_when_nothing_planned(client):
+    with client.app_ref.state.session_factory() as db:
+        d = plan_notifications(db, at(6, 0), CFG)
+        assert len(d) == 1 and "dia está livre" in d[0].text
 
 
 def test_period_all_done_says_nothing_pending(client):
@@ -220,7 +232,9 @@ def test_reminder_sent_once_and_can_be_turned_off(client):
 
 def test_reminder_in_quiet_hours_moves_to_end_of_silence(client):
     with client.app_ref.state.session_factory() as db:
-        add(db, "Consulta", 12, time(6, 40))                            # lembrete cairia às 05:10
-        assert plan_notifications(db, at(5, 10), CFG) == []
+        add(db, "Consulta", 12, time(7, 10))                            # lembrete cairia às 05:40 (silêncio)
+        assert plan_notifications(db, at(5, 40), CFG) == []
         r = plan_notifications(db, at(6, 0), CFG)
-        assert len(r) == 1 and "Consulta" in r[0].text and "40 min" in r[0].text
+        keys = [n.key for n in r]
+        assert "notice:2026-12-12:dia" in keys and "Consulta" in r[0].text   # o resumo das 06:00 já cobre o lembrete
+        assert not [k for k in keys if k.startswith("remind")]

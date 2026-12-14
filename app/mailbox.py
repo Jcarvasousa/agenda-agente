@@ -18,7 +18,8 @@ from sqlalchemy import select
 from . import service
 from .models import MailItem
 
-SCAN_VERSION = "v2"   # marca e-mails já avaliados pelas regras atuais
+MAX_LLM_PER_SCAN = 6   # no máximo 6 e-mails por rodada vão ao modelo (protege a cota do Gemini)
+SCAN_VERSION = "v3"   # marca e-mails já avaliados pelas regras atuais
 
 KEYWORDS = re.compile(
     r"entrevista|convite|prazo|agendad|reuni[aã]o|teste|prova|v[ií]deo|processo seletivo|"
@@ -64,7 +65,7 @@ def _body(msg) -> str:
     return plain if plain.strip() else _html_to_text(html)
 
 
-def fetch_recent(user: str, password: str, days: int = 3, limit: int = 30) -> list[dict]:
+def fetch_recent(user: str, password: str, days: int = 14, limit: int = 40) -> list[dict]:
     """Lê (sem marcar como lido) os e-mails recentes. Devolve [{id, subject, from, text}]."""
     out = []
     imap = imaplib.IMAP4_SSL("imap.gmail.com", timeout=30)
@@ -128,28 +129,35 @@ def scan(db, llm, cfg, now: datetime, fetch=fetch_recent) -> int:
     """Lê a caixa, cria propostas 'pending'. Retorna quantas propostas novas."""
     if not (cfg.gmail_user and cfg.gmail_app_password):
         return 0
-    new = 0
-    for m in fetch(cfg.gmail_user, cfg.gmail_app_password):
+    new = seen = asked_llm = 0
+    mails = fetch(cfg.gmail_user, cfg.gmail_app_password)
+    for m in mails:
         old = db.get(MailItem, m["id"])
         if old and not (old.status == "ignored" and old.proposal != SCAN_VERSION):
             continue    # já visto (e-mails ignorados por regras antigas são reavaliados uma vez)
         status, proposal = "ignored", SCAN_VERSION
+        seen += 1
         if KEYWORDS.search(m["subject"] + " " + m["text"][:4000]):
+            if asked_llm >= MAX_LLM_PER_SCAN:
+                continue        # sem estourar a cota do modelo: o resto fica para a próxima rodada
+            asked_llm += 1
             prompt = (f"Hoje é {now.date().isoformat()} ({now.strftime('%A')}). Fuso {cfg.tz_name}.\n"
                       f"Assunto: {m['subject']}\nDe: {m['from']}\nTexto: {m['text'][:2500]}")
             try:
                 reply = llm.complete(SYSTEM, [{"role": "user", "content": prompt}], [])
                 p = parse_proposal(reply.text, now.date())
-            except Exception as e:  # modelo fora do ar: tenta de novo na próxima rodada (não grava)
+            except Exception as e:  # modelo fora do ar: para por aqui e tenta na próxima rodada (não grava)
                 print("mail: erro no modelo:", type(e).__name__, flush=True)
-                continue
+                break
             if p and not _already_in_agenda(db, p):
                 status, proposal, new = "pending", json.dumps(p, ensure_ascii=False), new + 1
+        print(f"mail: {status:8} {m['subject'][:50]!r}", flush=True)
         if old:
             old.status, old.proposal = status, proposal
         else:
             db.add(MailItem(message_id=m["id"], subject=m["subject"], status=status, proposal=proposal))
         db.commit()
+    print(f"mail: varredura: {len(mails)} e-mail(s) na caixa, {seen} novo(s) avaliado(s), {new} proposta(s)", flush=True)
     return new
 
 

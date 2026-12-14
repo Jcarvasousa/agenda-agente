@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import threading
+from datetime import datetime, timedelta
 
 from apscheduler.schedulers.background import BackgroundScheduler
 
@@ -45,7 +46,7 @@ def start_background(app):
                 print("mail: erro:", type(e).__name__, str(e)[:120].replace(cfg.gmail_app_password, "<senha>"), flush=True)
 
         sched.add_job(mail_job, "interval", minutes=max(5, cfg.mail_poll_min), max_instances=1, coalesce=True,
-                      id="mail")
+                      id="mail", next_run_time=datetime.now(cfg.tz) + timedelta(seconds=45))   # 1ª varredura logo após subir
         print("E-mail ligado (Gmail, somente leitura).", flush=True)
     sched.start()
 
