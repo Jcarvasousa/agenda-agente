@@ -81,7 +81,7 @@ def _body(msg) -> str:
     return plain if plain.strip() else _html_to_text(html)
 
 
-def fetch_recent(user: str, password: str, days: int = 14, limit: int = 40) -> list[dict]:
+def fetch_recent(user: str, password: str, days: int = 21, limit: int = 150) -> list[dict]:
     """Lê (sem marcar como lido) os e-mails recentes. Devolve [{id, subject, from, text}]."""
     out = []
     imap = imaplib.IMAP4_SSL("imap.gmail.com", timeout=30)
