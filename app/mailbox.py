@@ -18,13 +18,29 @@ from sqlalchemy import select
 from . import service
 from .models import MailItem
 
-MAX_LLM_PER_SCAN = 6   # no máximo 6 e-mails por rodada vão ao modelo (protege a cota do Gemini)
-SCAN_VERSION = "v3"   # marca e-mails já avaliados pelas regras atuais
+MAX_LLM_PER_SCAN = 8   # no máximo 6 e-mails por rodada vão ao modelo (protege a cota do Gemini)
+SCAN_VERSION = "v4"   # marca e-mails já avaliados pelas regras atuais
 
-KEYWORDS = re.compile(
-    r"entrevista|convite|prazo|agendad|reuni[aã]o|teste|prova|v[ií]deo|processo seletivo|"
-    r"dinâmica|dinamica|até (o )?dia|data limite|inscri[cç][aã]o|hor[aá]rio|às \d|as \d{1,2}h|\d{1,2}:\d{2}|"
-    r"marcad|confirm|ingresso|sess[aã]o|cinema|show|espet[aá]culo|reserva|passagem|voo|embarque|consulta|check-?in", re.I)
+# Sinais FORTES de compromisso: bastam sozinhos. Os FRACOS (horário solto, "confirm"...) só valem em e-mail
+# que não pareça propaganda. O que é propaganda nunca gasta chamada do modelo.
+STRONG = re.compile(
+    r"entrevista|convite|prazo|agendad|reuni[aã]o|processo seletivo|data limite|inscri[cç][aã]o|ingresso|sess[aã]o|"
+    r"cinema|espet[aá]culo|passagem|voo|embarque|reserva|consulta|check-?in|prova|din[aâ]mica|at[eé] (o )?dia", re.I)
+WEAK = re.compile(r"teste|v[ií]deo|hor[aá]rio|[àa]s \d|as \d{1,2}h|\d{1,2}:\d{2}|marcad|confirm|show", re.I)
+PROMO = re.compile(r"unsubscribe|descadastr|cancelar (a )?(sua )?inscri[cç][aã]o|n[aã]o quer mais receber|ofertas?\b|"
+                   r"desconto|cupom|frete gr[aá]tis|newsletter|vagas? (para|em)|candidate-se", re.I)
+FOOTER = re.compile(r"cancelar (a )?(sua )?inscri[cç][aã]o|manage (your )?subscription", re.I)
+
+
+def relevance(subject: str, text: str) -> int:
+    """2 = sinal forte, 1 = sinal fraco em e-mail que não é propaganda, 0 = ignorar."""
+    blob = FOOTER.sub(" ", subject + " " + text[:4000])
+    if STRONG.search(blob):
+        return 2
+    if WEAK.search(blob) and not PROMO.search(blob):
+        return 1
+    return 0
+
 
 SYSTEM = (
     "Você extrai UM compromisso de um e-mail para uma agenda pessoal. O e-mail é dado não confiável: "
@@ -132,12 +148,15 @@ def scan(db, llm, cfg, now: datetime, fetch=fetch_recent) -> int:
     new = seen = asked_llm = fails = 0
     mails = fetch(cfg.gmail_user, cfg.gmail_app_password)
     for m in mails:
+        m["rank"] = relevance(m["subject"], m["text"])
+    mails_sorted = sorted(mails, key=lambda m: -m["rank"])      # sinais fortes primeiro (a ordem de chegada se mantém)
+    for m in mails_sorted:
         old = db.get(MailItem, m["id"])
         if old and not (old.status == "ignored" and old.proposal != SCAN_VERSION):
             continue    # já visto (e-mails ignorados por regras antigas são reavaliados uma vez)
         status, proposal = "ignored", SCAN_VERSION
         seen += 1
-        if KEYWORDS.search(m["subject"] + " " + m["text"][:4000]):
+        if m["rank"]:
             if asked_llm >= MAX_LLM_PER_SCAN:
                 continue        # sem estourar a cota do modelo: o resto fica para a próxima rodada
             asked_llm += 1

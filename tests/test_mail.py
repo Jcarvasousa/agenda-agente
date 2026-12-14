@@ -102,3 +102,14 @@ def test_scan_limita_chamadas_ao_modelo_e_para_se_ele_cair(db):
     mailbox.scan(db, Down(), CFG, NOW, fetch=mails(("<x1>", "Prazo A", "dia 20/12"), ("<x2>", "Prazo B", "dia 21/12"),
                                                    ("<x3>", "Prazo C", "dia 22/12")))
     assert Down.calls == 2 and db.get(MailItem, "<x1>") is None   # 2 erros seguidos: para e não grava nada
+
+
+def test_relevancia_propaganda_nao_gasta_modelo_e_forte_vem_primeiro(db):
+    assert mailbox.relevance("Corre! Ofertas por tempo limitado!", "só hoje às 23:59, desconto de 50%") == 0
+    assert mailbox.relevance("Newsletter", "Cancelar inscrição | 10:00") == 0       # rodapé não conta como "inscrição"
+    assert mailbox.relevance("Sua compra foi concluída", "Ingressos: 2 — 20/12/2026 às 19:00 (Promoção meia)") == 2
+    assert mailbox.relevance("Alinhamento", "Podemos falar às 15:30?") == 1
+    llm = L('{"none": true}')
+    fetch = mails(("<p1>", "Corre! Ofertas!", "desconto às 10:00"), ("<f1>", "Ingresso cinema", "sessão 20/12"))
+    mailbox.scan(db, llm, CFG, NOW, fetch=fetch)
+    assert llm.calls == 1 and db.get(MailItem, "<p1>").status == "ignored"

@@ -39,7 +39,7 @@ class OpenAICompatLLM:
         self.api_key, self.model, self.reasoning_effort = api_key, model, reasoning_effort
         self.fallback_model, self._sleep = fallback_model, sleep
         self.base_url = base_url.rstrip("/")
-        self.client = client or httpx.Client(timeout=45)
+        self.client = client or httpx.Client(timeout=25)
 
     def _messages(self, system, messages):
         out = [{"role": "system", "content": system}]
@@ -122,7 +122,7 @@ class AnthropicLLM:
                  client: httpx.Client | None = None):
         self.api_key, self.model = api_key, model
         self.base_url = (base_url or "https://api.anthropic.com").rstrip("/")
-        self.client = client or httpx.Client(timeout=45)
+        self.client = client or httpx.Client(timeout=25)
 
     def _messages(self, messages):
         out: list[dict] = []
