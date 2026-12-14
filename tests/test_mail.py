@@ -57,3 +57,30 @@ def test_nao_ignora_e_sem_credencial_nao_faz_nada(db):
     assert mailbox.answer(db, "não", NOW).startswith("Ok")
     assert service.events_of_day(db, date(2026, 12, 20)) == []
     assert mailbox.scan(db, llm, Settings(database_url="sqlite://"), NOW, fetch=mails(("<8>", "x", "y"))) == 0
+
+
+def test_email_so_html_e_ingresso_viram_proposta(db):
+    from email.message import EmailMessage
+    msg = EmailMessage()
+    msg["Subject"] = "Sua compra foi concluída"
+    msg.set_content("x")
+    msg.clear_content()
+    msg.add_alternative("<html><style>p{}</style><body><p>Vingadores: Doutor Destino</p>"
+                        "<p>Cine Araújo</p><p>20/12/2026 às 19:00</p><p>Ingressos: 2</p></body></html>", subtype="html")
+    text = mailbox._body(msg)
+    assert "Vingadores: Doutor Destino" in text and "19:00" in text and "<p>" not in text
+    llm = L('{"title":"Vingadores: Doutor Destino (cinema)","day":"2026-12-20","start":"19:00","end":null,"emoji":"🎬"}')
+    assert mailbox.scan(db, llm, CFG, NOW, fetch=mails(("<c1>", "Sua compra foi concluída", text))) == 1
+    sent = []
+    mailbox.dispatch_next(db, lambda c, t: sent.append(t), 1)
+    assert "Doutor Destino" in sent[0] and "20/12" in sent[0] and "19:00" in sent[0]
+
+
+def test_email_ignorado_por_regra_antiga_e_reavaliado_uma_vez(db):
+    db.add(MailItem(message_id="<old>", subject="Ingressos", status="ignored", proposal=""))
+    db.commit()
+    llm = L('{"title":"Cinema","day":"2026-12-20","start":"19:00","end":null,"emoji":"🎬"}')
+    fetch = mails(("<old>", "Ingressos", "Sessão 20/12 às 19:00"))
+    assert mailbox.scan(db, llm, CFG, NOW, fetch=fetch) == 1
+    assert db.get(MailItem, "<old>").status == "pending"
+    assert mailbox.scan(db, llm, CFG, NOW, fetch=fetch) == 0 and llm.calls == 1   # não reavalia de novo
