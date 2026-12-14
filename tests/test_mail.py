@@ -120,3 +120,19 @@ def test_excerpt_inclui_data_que_esta_longe_do_comeco():
     ex = mailbox.excerpt(longo)
     assert "20/12/2026" in ex and "19:00" in ex and len(ex) <= 2500
     assert mailbox.excerpt("curto 20/12") == "curto 20/12"
+
+
+def test_prompt_informa_data_de_recebimento_para_datas_relativas(db):
+    seen = []
+
+    class Spy:
+        calls = 0
+        def complete(self, system, messages, tools):
+            seen.append((system, messages[0]["content"]))
+            from app.agent.llm import LLMReply
+            return LLMReply(text='{"none": true}', tool_calls=[])
+
+    m = {"id": "<r1>", "subject": "Hoje é o último dia da avaliação", "from": "x", "date": "2026-12-08",
+         "text": "Prazo: hoje, 08/12, é o último dia para concluir a 2ª fase"}
+    mailbox.scan(db, Spy(), CFG, NOW, fetch=lambda *a: [m])
+    assert "recebido em: 2026-12-08" in seen[0][1] and "DATA DE RECEBIMENTO" in seen[0][0]

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from html import unescape
 import email
+import email.utils
 import imaplib
 import json
 import re
@@ -19,7 +20,7 @@ from . import service
 from .models import MailItem
 
 MAX_LLM_PER_SCAN = 8   # no máximo 6 e-mails por rodada vão ao modelo (protege a cota do Gemini)
-SCAN_VERSION = "v5"   # marca e-mails já avaliados pelas regras atuais
+SCAN_VERSION = "v6"   # marca e-mails já avaliados pelas regras atuais
 
 # Sinais FORTES de compromisso: bastam sozinhos. Os FRACOS (horário solto, "confirm"...) só valem em e-mail
 # que não pareça propaganda. O que é propaganda nunca gasta chamada do modelo.
@@ -68,7 +69,8 @@ SYSTEM = (
     'Se houver um compromisso ou prazo com data clara: {"title": "...", "day": "AAAA-MM-DD", '
     '"start": "HH:MM" ou null, "end": "HH:MM" ou null, "emoji": "um emoji"}. '
     'Se não houver data clara, responda {"none": true}. Título curto (máx. 60 caracteres). '
-    "Use a data de hoje informada para resolver datas relativas e anos omitidos; nunca invente data."
+    "Datas relativas no e-mail (hoje, amanhã, sexta, 'hoje é o último dia') valem a partir da DATA DE RECEBIMENTO do e-mail, "
+    "nunca a partir de hoje; use a data de hoje só para completar anos omitidos. Nunca invente data."
 )
 
 
@@ -115,7 +117,11 @@ def fetch_recent(user: str, password: str, days: int = 21, limit: int = 150) -> 
                 continue
             msg = email.message_from_bytes(raw)
             mid = (msg.get("Message-ID") or "").strip() or f"{_dec(msg.get('Subject'))}|{msg.get('Date')}"
-            out.append({"id": mid[:300], "subject": _dec(msg.get("Subject"))[:200],
+            try:
+                received = email.utils.parsedate_to_datetime(msg.get("Date")).date().isoformat()
+            except Exception:
+                received = ""
+            out.append({"id": mid[:300], "subject": _dec(msg.get("Subject"))[:200], "date": received,
                         "from": _dec(msg.get("From"))[:120], "text": re.sub(r"\s+", " ", _body(msg)).strip()})
     finally:
         try:
@@ -180,6 +186,7 @@ def scan(db, llm, cfg, now: datetime, fetch=fetch_recent) -> int:
                 continue        # sem estourar a cota do modelo: o resto fica para a próxima rodada
             asked_llm += 1
             prompt = (f"Hoje é {now.date().isoformat()} ({now.strftime('%A')}). Fuso {cfg.tz_name}.\n"
+                      f"E-mail recebido em: {m.get('date') or 'data desconhecida'}.\n"
                       f"Assunto: {m['subject']}\nDe: {m['from']}\nTexto: {excerpt(m['text'])}")
             try:
                 reply = llm.complete(SYSTEM, [{"role": "user", "content": prompt}], [])
