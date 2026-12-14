@@ -74,17 +74,28 @@ def test_past_tasks_never_come_back_and_time_does_not_complete_them(client):
         assert service.events_of_day(db, date(2026, 12, 11))[0].done is False   # passar do horário não conclui
 
 
-def test_empty_periods_send_nothing(client):
+def test_empty_periods_still_notify_as_free(client):
     with client.app_ref.state.session_factory() as db:
         add(db, "Culto", 12, time(19, 30))
-        assert plan_notifications(db, at(6, 20), CFG) == []
-        assert plan_notifications(db, at(13, 0), CFG) == []
-        assert len(plan_notifications(db, at(18, 0), CFG)) == 1
+        m = plan_notifications(db, at(6, 20), CFG)
+        assert len(m) == 1 and "manhã está livre" in m[0].text and "Mais tarde: 1 à noite." in m[0].text
+        t = plan_notifications(db, at(13, 0), CFG)
+        assert len(t) == 1 and "tarde está livre" in t[0].text
+        assert "Culto" in plan_notifications(db, at(18, 0), CFG)[0].text
+
+
+def test_period_all_done_says_nothing_pending(client):
+    with client.app_ref.state.session_factory() as db:
+        r = add(db, "Almoço", 12, time(12, 30))
+        service.toggle_done(db, r["event"]["id"], True)
+        t = plan_notifications(db, at(13, 0), CFG)
+        assert len(t) == 1 and "tudo feito" in t[0].text
 
 
 def test_evening_notice_previews_tomorrow_in_the_same_message(client):
     with client.app_ref.state.session_factory() as db:
-        assert plan_notifications(db, at(18, 0), CFG) == []      # sem noite e sem amanhã: silêncio
+        base = plan_notifications(db, at(18, 0), CFG)
+        assert len(base) == 1 and "noite está livre" in base[0].text and "Amanhã" not in base[0].text
         add(db, "Mercado", 13, time(10, 0))
         got = plan_notifications(db, at(18, 0), CFG)
         assert len(got) == 1 and "Amanhã" in got[0].text and "Mercado" in got[0].text

@@ -80,11 +80,12 @@ def test_aviso_lista_rotina_pendente_so_de_hoje(client):
         assert [x.key for x in n] == ["notice:2026-12-12:manha"]
 
 
-def test_rotina_feita_nao_gera_aviso(client):
+def test_rotina_feita_avisa_que_nao_ha_pendencia(client):
     with client.app_ref.state.session_factory() as db:
         r = service.create_routine(db, title="Almoço", period="tarde")["routine"]["id"]
         service.toggle_routine(db, r, date(2026, 12, 12))
-        assert notice_text(db, date(2026, 12, 12), "tarde") is None
+        text = notice_text(db, date(2026, 12, 12), "tarde")
+        assert "Almoço" not in text and "tudo feito" in text
 
 
 class Scripted:

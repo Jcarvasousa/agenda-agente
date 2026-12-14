@@ -60,11 +60,14 @@ def _line(e) -> str:
 
 
 HEAD = {"manha": "☀️ Bom dia! Sua manhã:", "tarde": "🌤️ Sua tarde:", "noite": "🌙 Sua noite:"}
+LIVRE = {"manha": "☀️ Bom dia! Sua manhã está livre.", "tarde": "🌤️ Sua tarde está livre.", "noite": "🌙 Sua noite está livre."}
+FEITO = {"manha": "☀️ Bom dia! Nada pendente na manhã.", "tarde": "🌤️ Nada pendente na tarde: tudo feito! ✅", "noite": "🌙 Nada pendente na noite: tudo feito! ✅"}
 
 
 def notice_text(db: Session, day: date, period: str) -> str | None:
     """Texto do aviso daquele período, só com tarefas de HOJE ainda não concluídas.
-    Tarefas de dias passados nunca entram. Sem nada a avisar, devolve None (não manda mensagem)."""
+    Tarefas de dias passados nunca entram. Sem nada pendente, o aviso sai mesmo assim,
+    dizendo que o período está livre (ou que tudo já foi feito)."""
     evs = service.events_of_day(db, day)
     pending = [e for e in evs if not e.done]
     of = lambda *ps: [e for e in pending if rules.period_of(e.start, e.period_hint) in ps]
@@ -72,8 +75,6 @@ def notice_text(db: Session, day: date, period: str) -> str | None:
     tomorrow = service.events_of_day(db, day + timedelta(days=1)) if period == "noite" else []
     routine_pending = [r for r, done in service.routines_of_day(db, day) if not done]
     rmine = [r for r in routine_pending if r.period == period]
-    if not mine and not rmine and not tomorrow:
-        return None
     parts = []
     if mine or rmine:
         lines = [_line(e) for e in mine] + [f"  • {r.emoji} {r.title}" for r in rmine]
@@ -84,8 +85,13 @@ def notice_text(db: Session, day: date, period: str) -> str | None:
             slots = rules.free_slots(evs, min_minutes=60)
             sug = f" Sugestão: {slots[0][0].strftime('%H:%M')}–{slots[0][1].strftime('%H:%M')} está livre." if slots else ""
             parts.append(f"⚠️ {a.title} e {b.title} se sobrepõem.{sug} Quer que eu remarque? Responda aqui.")
-    elif period == "noite":
-        parts.append("🌙 Nada marcado para esta noite.")
+    else:
+        had = [e for e in evs if rules.period_of(e.start, e.period_hint) in (("manha", "qualquer") if period == "manha" else (period,))]
+        had_r = [r for r, _ in service.routines_of_day(db, day) if r.period == period]
+        if had or had_r:
+            parts.append(FEITO[period])
+        else:
+            parts.append(LIVRE[period])
     if period == "manha":
         t = len(of("tarde")) + sum(1 for r in routine_pending if r.period == "tarde")
         n = len(of("noite")) + sum(1 for r in routine_pending if r.period == "noite")
