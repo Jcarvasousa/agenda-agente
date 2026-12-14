@@ -20,7 +20,7 @@ from . import service
 from .models import MailItem
 
 MAX_LLM_PER_SCAN = 8   # no máximo 6 e-mails por rodada vão ao modelo (protege a cota do Gemini)
-SCAN_VERSION = "v6"   # marca e-mails já avaliados pelas regras atuais
+SCAN_VERSION = "v7"   # marca e-mails já avaliados pelas regras atuais
 
 # Sinais FORTES de compromisso: bastam sozinhos. Os FRACOS (horário solto, "confirm"...) só valem em e-mail
 # que não pareça propaganda. O que é propaganda nunca gasta chamada do modelo.
@@ -69,6 +69,9 @@ SYSTEM = (
     'Se houver um compromisso ou prazo com data clara: {"title": "...", "day": "AAAA-MM-DD", '
     '"start": "HH:MM" ou null, "end": "HH:MM" ou null, "emoji": "um emoji"}. '
     'Se não houver data clara, responda {"none": true}. Título curto (máx. 60 caracteres). '
+    "Só proponha o que o usuário precisa COMPARECER ou ENTREGAR/CUMPRIR (ação dele, com data). "
+    'Responda {"none": true} para avisos informativos: mudança de contrato, termos, política, tarifa ou regulamento que "entra em vigor", '
+    "comprovantes, recibos, extratos, confirmações de pagamento já feito, notificações de segurança e propagandas. "
     "Datas relativas no e-mail (hoje, amanhã, sexta, 'hoje é o último dia') valem a partir da DATA DE RECEBIMENTO do e-mail, "
     "nunca a partir de hoje; use a data de hoje só para completar anos omitidos. Nunca invente data."
 )
