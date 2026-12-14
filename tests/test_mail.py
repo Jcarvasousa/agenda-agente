@@ -99,5 +99,6 @@ def test_scan_limita_chamadas_ao_modelo_e_para_se_ele_cair(db):
         def complete(self, *a):
             Down.calls += 1
             raise RuntimeError("fora do ar")
-    mailbox.scan(db, Down(), CFG, NOW, fetch=mails(("<x1>", "Prazo A", "dia 20/12"), ("<x2>", "Prazo B", "dia 21/12")))
-    assert Down.calls == 1 and db.get(MailItem, "<x1>") is None   # parou no 1º erro e não gravou nada
+    mailbox.scan(db, Down(), CFG, NOW, fetch=mails(("<x1>", "Prazo A", "dia 20/12"), ("<x2>", "Prazo B", "dia 21/12"),
+                                                   ("<x3>", "Prazo C", "dia 22/12")))
+    assert Down.calls == 2 and db.get(MailItem, "<x1>") is None   # 2 erros seguidos: para e não grava nada

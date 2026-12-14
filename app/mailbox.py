@@ -129,7 +129,7 @@ def scan(db, llm, cfg, now: datetime, fetch=fetch_recent) -> int:
     """Lê a caixa, cria propostas 'pending'. Retorna quantas propostas novas."""
     if not (cfg.gmail_user and cfg.gmail_app_password):
         return 0
-    new = seen = asked_llm = 0
+    new = seen = asked_llm = fails = 0
     mails = fetch(cfg.gmail_user, cfg.gmail_app_password)
     for m in mails:
         old = db.get(MailItem, m["id"])
@@ -146,9 +146,13 @@ def scan(db, llm, cfg, now: datetime, fetch=fetch_recent) -> int:
             try:
                 reply = llm.complete(SYSTEM, [{"role": "user", "content": prompt}], [])
                 p = parse_proposal(reply.text, now.date())
-            except Exception as e:  # modelo fora do ar: para por aqui e tenta na próxima rodada (não grava)
-                print("mail: erro no modelo:", type(e).__name__, flush=True)
-                break
+            except Exception as e:  # modelo falhou: não grava (tenta de novo na próxima rodada); 2 seguidas = para
+                fails += 1
+                print("mail: erro no modelo:", type(e).__name__, str(e)[:160].replace("\n", " "), flush=True)
+                if fails >= 2:
+                    break
+                continue
+            fails = 0
             if p and not _already_in_agenda(db, p):
                 status, proposal, new = "pending", json.dumps(p, ensure_ascii=False), new + 1
         print(f"mail: {status:8} {m['subject'][:50]!r}", flush=True)
