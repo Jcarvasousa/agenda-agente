@@ -19,7 +19,7 @@ from . import service
 from .models import MailItem
 
 MAX_LLM_PER_SCAN = 8   # no máximo 6 e-mails por rodada vão ao modelo (protege a cota do Gemini)
-SCAN_VERSION = "v4"   # marca e-mails já avaliados pelas regras atuais
+SCAN_VERSION = "v5"   # marca e-mails já avaliados pelas regras atuais
 
 # Sinais FORTES de compromisso: bastam sozinhos. Os FRACOS (horário solto, "confirm"...) só valem em e-mail
 # que não pareça propaganda. O que é propaganda nunca gasta chamada do modelo.
@@ -30,6 +30,24 @@ WEAK = re.compile(r"teste|v[ií]deo|hor[aá]rio|[àa]s \d|as \d{1,2}h|\d{1,2}:\d
 PROMO = re.compile(r"unsubscribe|descadastr|cancelar (a )?(sua )?inscri[cç][aã]o|n[aã]o quer mais receber|ofertas?\b|"
                    r"desconto|cupom|frete gr[aá]tis|newsletter|vagas? (para|em)|candidate-se", re.I)
 FOOTER = re.compile(r"cancelar (a )?(sua )?inscri[cç][aã]o|manage (your )?subscription", re.I)
+
+
+DATE_HINT = re.compile(r"\d{1,2}/\d{1,2}(/\d{2,4})?|\d{1,2} de [a-zç]{3,9}|\d{1,2}:\d{2}|\d{1,2}h\d{0,2}\b", re.I)
+
+
+def excerpt(text: str, size: int = 2500) -> str:
+    """E-mail comprido (HTML de compra, cabeçalho enorme): começo + trechos ao redor das datas/horas."""
+    if len(text) <= size:
+        return text
+    head, out, last = text[:900], [], 900
+    for m in DATE_HINT.finditer(text, 900):
+        if m.start() < last:
+            continue
+        out.append(text[max(900, m.start() - 250): m.start() + 350])
+        last = m.start() + 350
+        if len(out) >= 3:
+            break
+    return (head + " … " + " … ".join(out))[:size]
 
 
 def relevance(subject: str, text: str) -> int:
@@ -156,15 +174,17 @@ def scan(db, llm, cfg, now: datetime, fetch=fetch_recent) -> int:
             continue    # já visto (e-mails ignorados por regras antigas são reavaliados uma vez)
         status, proposal = "ignored", SCAN_VERSION
         seen += 1
+        why = ""
         if m["rank"]:
             if asked_llm >= MAX_LLM_PER_SCAN:
                 continue        # sem estourar a cota do modelo: o resto fica para a próxima rodada
             asked_llm += 1
             prompt = (f"Hoje é {now.date().isoformat()} ({now.strftime('%A')}). Fuso {cfg.tz_name}.\n"
-                      f"Assunto: {m['subject']}\nDe: {m['from']}\nTexto: {m['text'][:2500]}")
+                      f"Assunto: {m['subject']}\nDe: {m['from']}\nTexto: {excerpt(m['text'])}")
             try:
                 reply = llm.complete(SYSTEM, [{"role": "user", "content": prompt}], [])
                 p = parse_proposal(reply.text, now.date())
+                why = "" if p else f" modelo: {(reply.text or '')[:110]!r}"
             except Exception as e:  # modelo falhou: não grava (tenta de novo na próxima rodada); 2 seguidas = para
                 fails += 1
                 print("mail: erro no modelo:", type(e).__name__, str(e)[:160].replace("\n", " "), flush=True)
@@ -172,9 +192,11 @@ def scan(db, llm, cfg, now: datetime, fetch=fetch_recent) -> int:
                     break
                 continue
             fails = 0
+            if p and _already_in_agenda(db, p):
+                why = " (já está na agenda)"
             if p and not _already_in_agenda(db, p):
                 status, proposal, new = "pending", json.dumps(p, ensure_ascii=False), new + 1
-        print(f"mail: {status:8} {m['subject'][:50]!r}", flush=True)
+        print(f"mail: {status:8} {m['subject'][:50]!r}{why}", flush=True)
         if old:
             old.status, old.proposal = status, proposal
         else:

@@ -113,3 +113,10 @@ def test_relevancia_propaganda_nao_gasta_modelo_e_forte_vem_primeiro(db):
     fetch = mails(("<p1>", "Corre! Ofertas!", "desconto às 10:00"), ("<f1>", "Ingresso cinema", "sessão 20/12"))
     mailbox.scan(db, llm, CFG, NOW, fetch=fetch)
     assert llm.calls == 1 and db.get(MailItem, "<p1>").status == "ignored"
+
+
+def test_excerpt_inclui_data_que_esta_longe_do_comeco():
+    longo = "Olá " + "x " * 2000 + " Sessão: 20/12/2026 às 19:00 Cine Araújo " + "y " * 500
+    ex = mailbox.excerpt(longo)
+    assert "20/12/2026" in ex and "19:00" in ex and len(ex) <= 2500
+    assert mailbox.excerpt("curto 20/12") == "curto 20/12"
