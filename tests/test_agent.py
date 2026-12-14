@@ -183,3 +183,20 @@ def test_erro_503_vira_mensagem_amigavel():
     import datetime as dt
     reply, _ = run_agent(None, Busy(), [], "oi", NOW, "America/Sao_Paulo")
     assert "sobrecarregado" in reply and "503" not in reply
+
+
+def test_timeout_vai_direto_ao_modelo_reserva():
+    import httpx
+    from app.agent.llm import OpenAICompatLLM
+    calls = []
+
+    class C:
+        def post(self, url, json=None, headers=None):
+            calls.append(json["model"])
+            if json["model"] == "lento":
+                raise httpx.ReadTimeout("timeout")
+            return httpx.Response(200, json={"choices": [{"message": {"content": "ok", "tool_calls": None}}]})
+
+    llm = OpenAICompatLLM(api_key="k", model="lento", base_url="http://x", fallback_model="rapido", client=C())
+    assert llm.complete("s", [{"role": "user", "content": "oi"}], []).text == "ok"
+    assert calls == ["lento", "rapido"]

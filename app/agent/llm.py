@@ -69,19 +69,29 @@ class OpenAICompatLLM:
             raise LLMError(f"rede: {type(e).__name__} {e}")
 
     def _post_with_retry(self, body):
-        """Picos de demanda (503/429) são comuns no plano grátis: tenta de novo e, se preciso, usa o modelo reserva."""
+        """Picos de demanda (503/429) são comuns no plano grátis: tenta de novo e, se preciso, usa o modelo reserva.
+        Timeout/queda de rede não adianta repetir no mesmo modelo lento: vai direto ao reserva."""
         r = None
+        can_fallback = bool(self.fallback_model) and self.fallback_model != body["model"]
+        failed_net = False
         for attempt in range(3):
-            r = self._post_once(body)
+            try:
+                r = self._post_once(body)
+            except LLMError as e:
+                if not can_fallback:
+                    raise
+                print(f"llm: {self.model} sem resposta ({str(e)[:60]})", flush=True)
+                failed_net = True
+                break
             if r.status_code not in self.RETRY_STATUS:
                 return r
             print(f"llm: {self.model} respondeu {r.status_code} (tentativa {attempt + 1}/3)", flush=True)
             if attempt < 2:
                 self._sleep(1.5 * (attempt + 1))
-        if self.fallback_model and self.fallback_model != body["model"]:
+        if can_fallback:
             print(f"llm: usando modelo reserva {self.fallback_model}", flush=True)
             r2 = self._post_once({**body, "model": self.fallback_model})
-            if r2.status_code == 200:
+            if r2.status_code == 200 or failed_net:
                 return r2
         return r
 
