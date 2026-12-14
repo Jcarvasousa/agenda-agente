@@ -30,6 +30,8 @@ class Settings:
     notify_afternoon: time = field(default_factory=lambda: time(13, 0))
     notify_evening: time = field(default_factory=lambda: time(18, 0))
     notify_grace_min: int = 60
+    remind_before_min: int = 90   # lembrete antes de compromissos COM horário (0 desliga)
+    remind_grace_min: int = 15
     quiet_start: time = field(default_factory=lambda: time(0, 0))
     quiet_end: time = field(default_factory=lambda: time(6, 0))
     app_token: str = ""
@@ -65,6 +67,8 @@ def load_settings() -> Settings:
         notify_afternoon=_time(os.getenv("NOTIFY_AFTERNOON", ""), "13:00"),
         notify_evening=_time(os.getenv("NOTIFY_EVENING", ""), "18:00"),
         notify_grace_min=int(os.getenv("NOTIFY_GRACE_MIN", "60")),
+        remind_before_min=int(os.getenv("REMIND_BEFORE_MIN", "90")),
+        remind_grace_min=int(os.getenv("REMIND_GRACE_MIN", "15")),
         quiet_start=_time(os.getenv("QUIET_START", ""), "00:00"),
         quiet_end=_time(os.getenv("QUIET_END", ""), "06:00"),
         app_token=os.getenv("APP_TOKEN", ""),

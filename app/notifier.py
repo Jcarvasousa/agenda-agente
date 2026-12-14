@@ -106,9 +106,42 @@ def notice_text(db: Session, day: date, period: str) -> str | None:
     return "\n\n".join(parts)
 
 
+def _faltam(minutes: int) -> str:
+    h, m = divmod(max(minutes, 0), 60)
+    return f"{h}h{m:02d}" if h else f"{m} min"
+
+
+def reminders_due(db: Session, now: datetime, cfg: Settings) -> list[Notification]:
+    """Lembrete `remind_before_min` antes de compromissos COM horário (rotina e tarefa sem hora nunca entram).
+    Só vale na janela [lembrete, lembrete + tolerância]: compromisso criado em cima da hora não dispara
+    lembrete atrasado. Lembrete que cairia na madrugada vai para o fim do silêncio. Se um aviso do período
+    já sai quase junto, ele cobre o lembrete."""
+    if cfg.remind_before_min <= 0:
+        return []
+    today, out = now.date(), []
+    notice_times = [datetime.combine(today, t, tzinfo=now.tzinfo) for t in (cfg.notify_morning, cfg.notify_afternoon, cfg.notify_evening)]
+    for e in service.events_of_day(db, today):
+        if not e.start or e.done:
+            continue
+        start = datetime.combine(today, e.start, tzinfo=now.tzinfo)
+        at = start - timedelta(minutes=cfg.remind_before_min)
+        if in_quiet_hours(at.time(), cfg.quiet_start, cfg.quiet_end):
+            at = datetime.combine(today, cfg.quiet_end, tzinfo=now.tzinfo)
+        if at >= start - timedelta(minutes=10):
+            continue                                            # sobra menos de 10 min: aviso inútil
+        if any(abs((at - n).total_seconds()) / 60 <= cfg.remind_grace_min for n in notice_times):
+            continue                                            # o aviso do período já cobre
+        late = (now - at).total_seconds() / 60
+        if 0 <= late <= cfg.remind_grace_min and now < start:
+            left = round((start - now).total_seconds() / 60)
+            out.append(Notification(f"remind:{e.id}:{e.day}:{e.start.strftime('%H%M')}",
+                                    f"⏰ Daqui a {_faltam(left)}: {e.emoji} {e.title} às {e.start.strftime('%H:%M')}."))
+    return out
+
+
 def plan_notifications(db: Session, now: datetime, cfg: Settings) -> list[Notification]:
-    """No máximo 3 avisos por dia (manhã, tarde, noite), cada um num horário fixo.
-    Passou da janela de tolerância? Não manda atrasado: o que passou, passou."""
+    """No máximo 3 avisos de período por dia (manhã, tarde, noite), cada um num horário fixo, mais o lembrete
+    de cada compromisso com horário. Passou da janela de tolerância? Não manda atrasado."""
     t = now.time().replace(second=0, microsecond=0)
     if in_quiet_hours(t, cfg.quiet_start, cfg.quiet_end):
         return []
@@ -119,7 +152,7 @@ def plan_notifications(db: Session, now: datetime, cfg: Settings) -> list[Notifi
             text = notice_text(db, today, period)
             if text:
                 out.append(Notification(f"notice:{today}:{period}", text))
-    return out
+    return out + reminders_due(db, now, cfg)
 
 
 def tick(session_factory, cfg: Settings, now: datetime, send) -> int:

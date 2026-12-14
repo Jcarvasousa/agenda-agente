@@ -55,7 +55,7 @@ def test_notice_not_sent_late(client):
         seed_day(db)
         assert plan_notifications(db, at(7, 15), CFG)            # dentro da tolerância (60 min)
         assert plan_notifications(db, at(7, 30), CFG) == []      # servidor voltou tarde: não manda aviso velho
-        assert plan_notifications(db, at(6, 10), CFG) == []      # antes do horário
+        assert not [n for n in plan_notifications(db, at(6, 10), CFG) if n.key.startswith("notice")]   # antes do horário
 
 
 def test_past_tasks_never_come_back_and_time_does_not_complete_them(client):
@@ -180,3 +180,47 @@ def test_erro_do_telegram_nao_vaza_o_token():
     c = TelegramClient("123:SEGREDO")
     msg = _safe(RuntimeError("falhou em https://api.telegram.org/bot123:SEGREDO/getUpdates"), c)
     assert "SEGREDO" not in msg and "<token>" in msg
+
+
+def test_reminder_90_min_before_timed_events_only(client):
+    with client.app_ref.state.session_factory() as db:
+        add(db, "Filme", 12, time(19, 0), emoji="🎬")
+        add(db, "Corrida", 12, time(9, 0))
+        service.create_routine(db, title="Tomar banho", period="tarde")
+        add(db, "Estudar", 12, None, period_hint="tarde")             # sem horário: nunca tem lembrete
+        assert plan_notifications(db, at(17, 29), CFG) == []             # cedo demais
+        r = plan_notifications(db, at(17, 30), CFG)
+        assert len(r) == 1 and r[0].text == "⏰ Daqui a 1h30: 🎬 Filme às 19:00."
+        assert r[0].key.startswith("remind:")
+        assert len(plan_notifications(db, at(17, 44), CFG)) == 1        # dentro da tolerância
+        assert plan_notifications(db, at(17, 46), CFG) == []            # atrasado demais: não manda
+
+
+def test_no_late_reminder_for_event_created_last_minute_and_done_events(client):
+    with client.app_ref.state.session_factory() as db:
+        add(db, "Academia", 12, time(18, 30))                           # criada agora, faltando 30 min
+        assert [n for n in plan_notifications(db, at(18, 0), CFG) if n.key.startswith("remind")] == []
+        f = add(db, "Filme", 12, time(21, 0))
+        service.toggle_done(db, f["event"]["id"], True)
+        assert plan_notifications(db, at(19, 30), CFG) == []            # concluído: sem lembrete
+
+
+def test_reminder_sent_once_and_can_be_turned_off(client):
+    from dataclasses import replace
+    with client.app_ref.state.session_factory() as db:
+        add(db, "Filme", 12, time(19, 0))
+    sent = []
+    sf = client.app_ref.state.session_factory
+    assert tick(sf, CFG, at(17, 30), lambda c, t: sent.append(t)) == 1
+    assert tick(sf, CFG, at(17, 31), lambda c, t: sent.append(t)) == 0   # nunca duplica
+    off = replace(CFG, remind_before_min=0)
+    with sf() as db:
+        assert plan_notifications(db, at(17, 30), off) == []
+
+
+def test_reminder_in_quiet_hours_moves_to_end_of_silence(client):
+    with client.app_ref.state.session_factory() as db:
+        add(db, "Consulta", 12, time(6, 40))                            # lembrete cairia às 05:10
+        assert plan_notifications(db, at(5, 10), CFG) == []
+        r = plan_notifications(db, at(6, 0), CFG)
+        assert len(r) == 1 and "Consulta" in r[0].text and "40 min" in r[0].text
