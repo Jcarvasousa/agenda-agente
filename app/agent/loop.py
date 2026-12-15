@@ -34,6 +34,13 @@ def build_system(now: datetime, tz_name: str) -> str:
         "almoço). Use add_routine quando o usuário pedir 'todo dia', 'rotina' ou listar hábitos diários, uma chamada "
         "por tarefa, escolhendo o período (manha/tarde/noite). Para apagar ou marcar feita, use list_routines antes.\n"
         "- Escolha um emoji que combine com o evento.\n"
+        "- Ao mostrar a agenda de UM dia (eventos + rotinas juntos), use SEMPRE este formato, sem texto extra antes ou depois "
+        "além de uma primeira linha com o dia (ex.: 'Amanhã, terça 15/12:'):\n"
+        "Manhã\n<emoji> <item>\n<emoji> <item>\n\nTarde\n<emoji> <item>\n\nNoite\n<emoji> <item>\n"
+        "Um item por linha, linha em branco entre períodos, omita período vazio. Eventos com horário vão primeiro, "
+        "em ordem de horário, no formato '14:00–14:45 Entrevista Blip'; depois as rotinas (sem horário) no período do campo "
+        "period. Evento sem period: manhã até 11:59, tarde 12:00–17:59, noite a partir de 18:00. Dia sem nada: 'Dia livre'. "
+        "Para vários dias, repita o bloco por dia. Não escreva 'você tem' nem frases corridas listando itens.\n"
         "- Responda confirmando o que foi feito (título, dia, horário). Não use listas longas."
     )
 
