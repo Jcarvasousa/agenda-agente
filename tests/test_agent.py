@@ -200,3 +200,12 @@ def test_timeout_vai_direto_ao_modelo_reserva():
     llm = OpenAICompatLLM(api_key="k", model="lento", base_url="http://x", fallback_model="rapido", client=C())
     assert llm.complete("s", [{"role": "user", "content": "oi"}], []).text == "ok"
     assert calls == ["lento", "rapido"]
+
+
+def test_list_events_inclui_rotinas_do_dia(db):
+    from datetime import date
+    from app import service
+    from app.agent.tools import execute_tool
+    service.create_routine(db, title="Academia", period="noite")
+    r = execute_tool(db, "list_events", {"day": "2026-12-15"}, today=date(2026, 12, 14))
+    assert r["events"] == [] and [x["title"] for x in r["routines"]] == ["Academia"]

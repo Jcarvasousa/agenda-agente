@@ -30,7 +30,7 @@ TOOLS = [
     },
     {
         "name": "list_events",
-        "description": "Lista eventos de um dia, ou de um intervalo (máx. 14 dias).",
+        "description": "Lista a agenda de um dia, ou de um intervalo (máx. 14 dias): eventos (com id) e também as rotinas que caem em cada dia (campo routines). Ao responder 'o que tenho', cite as duas coisas.",
         "parameters": {
             "type": "object",
             "properties": {
@@ -163,11 +163,12 @@ def execute_tool(db: Session, name: str, args: dict, *, today: date, source: str
             last = _day(args["end_day"], "end_day") if args.get("end_day") else first
             if last < first or (last - first).days > 13:
                 raise ToolError("intervalo inválido (máx. 14 dias)")
-            out, d = [], first
+            out, rts, d = [], [], first
             while d <= last:
                 out += [service.event_dict(e) for e in service.events_of_day(db, d)]
+                rts += [service.routine_item(r, d, done) for r, done in service.routines_of_day(db, d)]
                 d += timedelta(days=1)
-            return {"status": "ok", "events": out}
+            return {"status": "ok", "events": out, "routines": rts}
         if name == "update_event":
             changes = {
                 "title": args.get("title"), "emoji": args.get("emoji"), "period_hint": args.get("period"),
