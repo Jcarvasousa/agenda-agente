@@ -7,6 +7,7 @@ const parse = (s) => { const [y, m, d] = s.split("-").map(Number); return new Da
 const addDays = (s, n) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
 const monday = (s) => { const d = parse(s); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return ymd(d); };
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;   // quem pediu menos movimento no sistema
 
 const S = { today: ymd(new Date()), sel: null, config: {}, token: (() => { try { return localStorage.getItem("agenda_token") || ""; } catch { return ""; } })(), editing: null, lastDay: null };
 
@@ -49,13 +50,24 @@ async function api(path, opts = {}, retry = true) {
 function toast(msg, actionLabel, action) {
   const t = $("#toast"); t.replaceChildren(el("span", null, msg));
   if (actionLabel) { const b = el("button", null, actionLabel); b.onclick = () => { t.hidden = true; action(); }; t.append(b); }
-  t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => (t.hidden = true), 4500);
+  t.hidden = false; t.classList.remove("in"); void t.offsetWidth; t.classList.add("in"); clearTimeout(toast.h); toast.h = setTimeout(() => (t.hidden = true), 4500);
+}
+
+/* ---------- folhas (chat e formulário): abrem de baixo e fecham animando; tocar de novo no meio obedece na hora ---------- */
+function showSheet(w) { clearTimeout(w._t); w.classList.remove("closing"); w.hidden = false; }
+function hideSheet(w) {
+  if (w.hidden || w.classList.contains("closing")) return;
+  if (reduce) { w.hidden = true; return; }
+  w.classList.add("closing");
+  w._t = setTimeout(() => { w.hidden = true; w.classList.remove("closing"); }, 180);
 }
 
 /* ---------- tela do dia ---------- */
 async function load() {
   const sel = S.sel, ws = monday(sel);
+  clearTimeout(S.skel);
   if (cache.day[sel]) { S.lastDay = cache.day[sel]; drawDay(cache.day[sel]); }   // instantâneo
+  else S.skel = setTimeout(() => { if (S.sel === sel && !cache.day[sel]) drawSkeleton(); }, 150);   // esqueleto só se demorar (>150ms)
   if (cache.week[ws]) drawWeek(cache.week[ws]);
   const [day, week] = await Promise.all([api(`/api/days/${sel}`), api(`/api/week?start=${ws}`)]);
   cache.day[sel] = day; cache.week[ws] = week.days; persistCache();
@@ -80,6 +92,24 @@ function drawWeek(days) {
     b.onclick = () => select(d.day);
     box.append(b);
   }
+  placeDayInd(box);
+}
+
+/* indicador do dia: desliza até o dia escolhido (a frente sai primeiro e o resto acompanha) */
+function placeDayInd(box) {
+  const sel = box.querySelector(".day.sel"); if (!sel) return;
+  const ind = el("span", "dayind"); ind.setAttribute("aria-hidden", "true"); box.prepend(ind);
+  const x = sel.offsetLeft, w = sel.offsetWidth, from = S.ind;
+  ind.style.top = sel.offsetTop + "px"; ind.style.height = sel.offsetHeight + "px";
+  ind.style.width = w + "px"; ind.style.transform = `translateX(${x}px)`;
+  S.ind = { x, w };
+  if (reduce || !from || !ind.animate || (from.x === x && from.w === w)) return;
+  const lo = Math.min(from.x, x), span = Math.max(from.x + from.w, x + w) - lo;
+  ind.animate([
+    { transform: `translateX(${from.x}px)`, width: from.w + "px" },
+    { offset: 0.45, transform: `translateX(${lo}px)`, width: span + "px" },
+    { transform: `translateX(${x}px)`, width: w + "px" },
+  ], { duration: 260, easing: "cubic-bezier(.3,.7,.3,1)" });
 }
 
 function fmtRange(e) { return e.start ? e.start + (e.end ? ` – ${e.end}` : "") : "Sem horário"; }
@@ -88,12 +118,28 @@ function drawDay(day) {
   const d = parse(S.sel);
   const label = cap(d.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" }));
   $("#dayTitle").textContent = (S.sel === S.today ? "Hoje, " : "") + (S.sel === S.today ? label.toLowerCase() : label);
+  clearTimeout(S.skel);
   const box = $("#periods"); box.replaceChildren();
   for (const p of day.periods) {
     const sec = el("section", "period");
     const h = el("h2"); h.append(el("span", null, p.emoji), document.createTextNode(p.label)); sec.append(h);
     if (!p.events.length) sec.append(el("div", "empty", "Livre ✨"));
     for (const e of p.events) sec.append(card(e));
+    box.append(sec);
+  }
+  // cascata curta (30ms por item) só quando troca de dia; atualizações por baixo não animam de novo
+  if (!reduce && S.drawn !== S.sel) {
+    box.style.setProperty("--dx", S.dir ? S.dir * 18 + "px" : "0px");
+    box.querySelectorAll(".period h2, .period .empty, .card").forEach((n, i) => { n.style.setProperty("--n", Math.min(i, 8)); n.classList.add("enter"); });
+  }
+  S.drawn = S.sel;
+}
+
+function drawSkeleton() {
+  const box = $("#periods"); box.replaceChildren();
+  for (let i = 0; i < 2; i++) {
+    const sec = el("section", "period"); sec.append(el("div", "skel h"));
+    for (let j = 0; j < (i ? 1 : 2); j++) sec.append(el("div", "skel c"));
     box.append(sec);
   }
 }
@@ -120,6 +166,11 @@ function card(e) {
 function toggleItem(e, node) {
   const day = S.sel, want = !e.done;
   e.done = want; node.classList.toggle("done", want);
+  if (want && !reduce) { const ck = node.querySelector(".check"); ck.classList.remove("pop"); void ck.offsetWidth; ck.classList.add("pop"); }
+  if (want && S.lastDay && day === S.sel) {            // fecho marcante: tudo do dia feito
+    const all = S.lastDay.periods.flatMap((p) => p.events);
+    if (all.length && all.every((x) => x.done)) toast("Dia completo ✨");
+  }
   S.pending++;
   const url = e.kind === "routine" ? `/api/routines/${e.rid}/toggle?day=${day}&done=${want}` : `/api/events/${e.id}/toggle?done=${want}`;
   api(url, { method: "POST" }).then(() => persistCache()).catch(() => {
@@ -127,11 +178,11 @@ function toggleItem(e, node) {
   }).finally(() => { S.pending--; });
 }
 
-function select(day) { S.sel = day; load(); }
+function select(day) { S.dir = S.sel && day !== S.sel ? (day > S.sel ? 1 : -1) : 0; S.sel = day; load(); }
 
 /* ---------- formulário de evento / rotina ---------- */
 function setKind(k) {
-  S.kind = k;
+  S.kind = k; $("#fKind").dataset.on = k;
   document.querySelectorAll("#fKind button").forEach((b) => b.classList.toggle("on", b.dataset.k === k));
   $("#fDayLabel").hidden = k === "routine";
   $("#fPeriodLabel").textContent = k === "routine" ? "Período (ou deixe o horário definir)" : "Sem horário? Período";
@@ -149,12 +200,18 @@ function openForm(e) {
   $("#fDay").value = e && !isRoutine ? e.day : S.sel;
   $("#fStart").value = e?.start || ""; $("#fEnd").value = e?.end || "";
   $("#fPeriod").value = e && !e.start && e.period !== "qualquer" ? e.period : (isRoutine ? e.period : "");
-  $("#fDelete").hidden = !e; $("#fDelete").textContent = "Apagar"; S.confirmDel = false;
+  $("#fDelete").hidden = !e; $("#fDelete").textContent = "Apagar"; S.confirmDel = false; $("#fDelete").classList.remove("arm", "holding");
   $("#fForce").hidden = true; $("#fErr").hidden = true;
-  $("#evWrap").hidden = false; setTimeout(() => $("#fTitle").focus(), 50);
+  showSheet($("#evWrap")); setTimeout(() => $("#fTitle").focus(), 50);
 }
 
+/* trava o botão enquanto salva (evita toque duplo criar 2 eventos) e mostra o estado */
 async function saveForm(force = false) {
+  const b = $("#evForm .primary"); if (b.disabled) return;
+  b.disabled = true; b.classList.add("busy");
+  try { await saveFormRun(force); } finally { b.disabled = false; b.classList.remove("busy"); }
+}
+async function saveFormRun(force = false) {
   const errBox = (m) => { const b = $("#fErr"); b.textContent = m; b.hidden = false; };
   if (S.kind === "routine") {
     const period = $("#fPeriod").value, start = $("#fStart").value || null, end = $("#fEnd").value || null;
@@ -164,7 +221,7 @@ async function saveForm(force = false) {
     try {
       if (S.editing) await api(`/api/routines/${S.editing.rid}`, { method: "PATCH", body: JSON.stringify(body) });
       else await api("/api/routines", { method: "POST", body: JSON.stringify(body) });
-      $("#evWrap").hidden = true; load();
+      hideSheet($("#evWrap")); load();
     } catch (err) { errBox(err.message || "Não consegui salvar."); }
     return;
   }
@@ -175,7 +232,7 @@ async function saveForm(force = false) {
     let res;
     if (S.editing) res = await api(`/api/events/${S.editing.id}`, { method: "PATCH", body: JSON.stringify({ ...body, clear_time: !start }) });
     else res = await api("/api/events", { method: "POST", body: JSON.stringify({ ...body, force }) });
-    $("#evWrap").hidden = true;
+    hideSheet($("#evWrap"));
     if (res?.view) applyView(res.view); else { S.sel = body.day; load(); }
   } catch (err) {
     const box = $("#fErr");
@@ -188,12 +245,9 @@ async function saveForm(force = false) {
 }
 $("#evForm").onsubmit = (ev) => { ev.preventDefault(); saveForm(false); };
 $("#fForce").onclick = () => saveForm(true);
-$("#fDelete").onclick = () => {
+function doDelete() {
   const e = S.editing;
-  if (e.kind === "routine" && !S.confirmDel) {        // apagar rotina some de TODOS os dias: pede um 2º toque
-    S.confirmDel = true; $("#fDelete").textContent = "Apagar de todos os dias?"; return;
-  }
-  $("#evWrap").hidden = true;
+  hideSheet($("#evWrap"));
   if (S.lastDay) {                                     // some da tela agora
     for (const p of S.lastDay.periods) p.events = p.events.filter((x) => x !== e && x.id !== e.id);
     drawDay(S.lastDay);
@@ -203,13 +257,34 @@ $("#fDelete").onclick = () => {
     .then(() => { if (e.kind === "routine") { for (const k in cache.day) delete cache.day[k]; } })
     .catch(() => toast("Não consegui apagar. Tente de novo."))
     .finally(() => { S.pending--; load().catch(() => {}); });
+}
+/* apagar rotina some de TODOS os dias: 1º toque arma, depois é preciso SEGURAR ~0,9s (soltar antes cancela).
+   Teclado/leitor de tela (clique sem ponteiro) confirma direto no 2º acionamento. */
+const delBtn = $("#fDelete"); let holdT = 0;
+delBtn.onclick = (ev) => {
+  const e = S.editing;
+  if (e.kind !== "routine") return doDelete();
+  if (!S.confirmDel) {          // o aviso vai ACIMA do botão (a folha cresce para cima) para o botão não sair debaixo do dedo
+    S.confirmDel = true; delBtn.textContent = "Segure para apagar"; delBtn.classList.add("arm");
+    const eb = $("#fErr"); eb.textContent = "Isso apaga a rotina de TODOS os dias. Segure o botão para confirmar."; eb.hidden = false; return;
+  }
+  if (ev.detail === 0) doDelete();
 };
+function holdStart() {
+  if (!S.confirmDel || S.editing?.kind !== "routine") return;
+  delBtn.classList.add("holding"); clearTimeout(holdT);
+  holdT = setTimeout(() => { holdEnd(); doDelete(); }, 900);
+}
+function holdEnd() { clearTimeout(holdT); delBtn.classList.remove("holding"); }
+delBtn.addEventListener("pointerdown", holdStart);
+["pointerup", "pointerleave", "pointercancel"].forEach((t) => delBtn.addEventListener(t, holdEnd));
+delBtn.addEventListener("contextmenu", (ev) => ev.preventDefault());
 
 /* ---------- agente ---------- */
 function bubble(cls, text) { const m = el("div", `msg ${cls}`, text); $("#log").append(m); $("#log").scrollTop = 1e9; return m; }
 
 async function ask(text) {
-  $("#chatWrap").hidden = false;
+  showSheet($("#chatWrap"));
   bubble("me", text);
   const wait = bubble("ai", "…"); wait.classList.add("dots");
   try {
@@ -219,7 +294,7 @@ async function ask(text) {
       const w = r.actions.find((a) => a.write && a.args && a.args.day);
       if (w && w.args.day !== S.sel) {
         const b = el("button", "go", "Ver " + parse(w.args.day).toLocaleDateString("pt-BR", { day: "numeric", month: "short" }));
-        b.onclick = () => { $("#chatWrap").hidden = true; select(w.args.day); };
+        b.onclick = () => { hideSheet($("#chatWrap")); select(w.args.day); };
         wait.append(document.createElement("br"), b);
       }
       load();
@@ -251,7 +326,8 @@ $("#prevWeek").onclick = () => select(addDays(S.sel, -7));
 $("#nextWeek").onclick = () => select(addDays(S.sel, 7));
 $("#goToday").onclick = () => select(S.today);
 $("#addBtn").onclick = () => openForm();
-document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => { $("#chatWrap").hidden = true; $("#evWrap").hidden = true; }));
+document.querySelectorAll("[data-close]").forEach((b) => (b.onclick = () => { hideSheet($("#chatWrap")); hideSheet($("#evWrap")); }));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { hideSheet($("#chatWrap")); hideSheet($("#evWrap")); } });
 let sx = 0, sy = 0;
 $("#main").addEventListener("touchstart", (e) => { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
 $("#main").addEventListener("touchend", (e) => {
