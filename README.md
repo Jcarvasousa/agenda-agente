@@ -52,7 +52,7 @@ Sem `LLM_API_KEY` o app usa um modelo simulado (entende pedidos simples em portu
 ```bash
 PYTHONPATH=. python -m pytest -q
 ```
-66 testes: regras do dia, API, agente (com modelo simulado e APIs mockadas), proatividade, lembretes e leitura de e-mail.
+67 testes: regras do dia, API, agente (com modelo simulado e APIs mockadas), proatividade, lembretes e leitura de e-mail.
 
 ## Estrutura
 `app/rules.py` regras puras · `app/service.py` agenda · `app/agent/` ferramentas, laço, adaptadores de LLM, modo demo ·
